@@ -1,3 +1,4 @@
+import { localizeCityName } from "./cities";
 import { suggestFare } from "./types";
 import type { AgencyStop, AgencyTrip } from "./types";
 
@@ -48,12 +49,14 @@ export function displayFromPrice(trip: AgencyTrip): number {
   return min;
 }
 
-export function stopLabel(trip: AgencyTrip, idx: number): string {
-  return tripStops(trip).find((s) => s.index === idx)?.city ?? `Arrêt ${idx}`;
+export function stopLabel(trip: AgencyTrip, idx: number, lang?: string): string {
+  const raw = tripStops(trip).find((s) => s.index === idx)?.city;
+  if (!raw) return `${idx}`;
+  return lang ? localizeCityName(raw, lang) : raw;
 }
 
-export function legLabel(trip: AgencyTrip, fromIdx: number, toIdx: number): string {
-  return `${stopLabel(trip, fromIdx)} → ${stopLabel(trip, toIdx)}`;
+export function legLabel(trip: AgencyTrip, fromIdx: number, toIdx: number, lang?: string): string {
+  return `${stopLabel(trip, fromIdx, lang)} → ${stopLabel(trip, toIdx, lang)}`;
 }
 
 export function buildFares(stops: AgencyStop[]): Record<string, number> {

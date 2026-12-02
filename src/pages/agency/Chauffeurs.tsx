@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
 import { upsertDriver } from "../../lib/agency/store";
 
 export default function AgencyChauffeurs() {
+  const { t } = useTranslation();
   const { drivers, vehicles } = useAgency();
   const [open, setOpen] = useState(false);
   const [first, setFirst] = useState("");
@@ -21,7 +23,7 @@ export default function AgencyChauffeurs() {
       setLast("");
       setPhone("");
     } catch (er) {
-      setErr(er instanceof Error ? er.message : "Erreur");
+      setErr(er instanceof Error ? er.message : t("common.error"));
     }
   }
 
@@ -29,7 +31,7 @@ export default function AgencyChauffeurs() {
     <div>
       <div className="flex justify-end mb-3">
         <button type="button" className="btn-primary text-sm" onClick={() => setOpen(true)}>
-          Ajouter
+          {t("agency.drivers.add")}
         </button>
       </div>
       <div className="space-y-2">
@@ -48,11 +50,11 @@ export default function AgencyChauffeurs() {
                 try {
                   upsertDriver({ ...d, active: !d.active });
                 } catch (e) {
-                  alert(e instanceof Error ? e.message : "Erreur");
+                  alert(e instanceof Error ? e.message : t("common.error"));
                 }
               }}
             >
-              {d.active ? "Retirer" : "Réactiver"}
+              {d.active ? t("agency.drivers.deactivate") : t("agency.drivers.reactivate")}
             </button>
           </div>
         ))}
@@ -60,12 +62,12 @@ export default function AgencyChauffeurs() {
       {open && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <form onSubmit={submit} className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-2">
-            <h2 className="h2">Nouveau chauffeur</h2>
-            <input className="input" value={first} onChange={(e) => setFirst(e.target.value)} placeholder="Prénom" required />
-            <input className="input" value={last} onChange={(e) => setLast(e.target.value)} placeholder="Nom" required />
-            <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone" required />
+            <h2 className="h2">{t("agency.drivers.newTitle")}</h2>
+            <input className="input" value={first} onChange={(e) => setFirst(e.target.value)} placeholder={t("agency.drivers.first")} required />
+            <input className="input" value={last} onChange={(e) => setLast(e.target.value)} placeholder={t("agency.drivers.last")} required />
+            <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("agency.drivers.phone")} required />
             <select className="input" value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>
-              <option value="">Véhicule habituel</option>
+              <option value="">{t("agency.drivers.usualVehicle")}</option>
               {vehicles
                 .filter((v) => v.active)
                 .map((v) => (
@@ -77,9 +79,9 @@ export default function AgencyChauffeurs() {
             {err && <p className="text-sm text-rose-600">{err}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
-                Fermer
+                {t("agency.close")}
               </button>
-              <button className="btn-primary">Enregistrer</button>
+              <button className="btn-primary">{t("common.save")}</button>
             </div>
           </form>
         </div>

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { legLabel } from "../../lib/agency/trip";
 import type { Agency, AgencyBooking, AgencyTrip } from "../../lib/agency/types";
 import { formatPrice } from "../../lib/utils";
@@ -15,16 +16,19 @@ export default function TicketCard({
   compact?: boolean;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language.startsWith("ar") ? "ar-MR" : "fr-FR";
   const when = new Date(trip.departAt);
-  const payLabel = booking.pay === "paye" ? "Payé" : booking.pay === "a_payer" ? "À payer" : booking.pay;
-  const route = legLabel(trip, booking.fromIdx, booking.toIdx);
+  const payLabel = t(`agency.pay.${booking.pay}`, { defaultValue: booking.pay });
+  const route = legLabel(trip, booking.fromIdx, booking.toIdx, i18n.language);
+  const seatsLine = t("agency.ticket.seats", { seats: booking.seatNos.join(", ") });
   const text = [
     `Easy Dunya · ${agency.name}`,
     route,
-    when.toLocaleString("fr-FR"),
+    when.toLocaleString(locale),
     `${booking.passenger} · ${booking.phone}`,
-    `Places ${booking.seatNos.join(", ")} · ${formatPrice(booking.total)}`,
-    `Code ${booking.code} · ${payLabel}`,
+    `${seatsLine} · ${formatPrice(booking.total)}`,
+    `${t("agency.ticket.code", { code: booking.code })} · ${payLabel}`,
     trip.meeting,
   ].join("\n");
 
@@ -61,15 +65,15 @@ export default function TicketCard({
         <div className="text-xs opacity-90">{agency.name}</div>
         <div className="font-extrabold text-lg">{route}</div>
         <div className="text-sm opacity-90">
-          {when.toLocaleDateString("fr-FR")} ·{" "}
-          {when.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+          {when.toLocaleDateString(locale)} ·{" "}
+          {when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
         </div>
       </div>
       <div className="p-4 grid grid-cols-[1fr_auto] gap-3 items-start">
         <div className="text-sm space-y-1">
           <div className="font-bold">{booking.passenger}</div>
           <div className="text-slate-500">+222 {booking.phone}</div>
-          <div>Places {booking.seatNos.join(", ")}</div>
+          <div>{seatsLine}</div>
           <div className="font-extrabold text-brand-700">{formatPrice(booking.total)}</div>
           <div className="text-xs text-slate-500">{trip.meeting}</div>
           <span
@@ -90,13 +94,13 @@ export default function TicketCard({
       {!compact && (
         <div className="no-print px-4 pb-4 flex flex-wrap gap-2">
           <button type="button" className="btn-secondary text-xs" onClick={() => void copy()}>
-            Copier
+            {t("common.copy")}
           </button>
           <button type="button" className="btn-primary text-xs" onClick={share}>
             WhatsApp
           </button>
           <button type="button" className="btn-ghost text-xs" onClick={printReceipt}>
-            Reçu
+            {t("agency.ticket.receipt")}
           </button>
         </div>
       )}

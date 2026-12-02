@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
-import { CHANNEL_COLOR, CHANNEL_LABEL } from "../../lib/agency/types";
+import { CHANNEL_COLOR } from "../../lib/agency/types";
 import { formatPrice } from "../../lib/utils";
 
 export default function AgencyRapports() {
+  const { t } = useTranslation();
   const { bookings } = useAgency();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -44,19 +46,19 @@ export default function AgencyRapports() {
             a.click();
           }}
         >
-          Export CSV
+          {t("agency.reports.export")}
         </button>
       </div>
       <div className="grid sm:grid-cols-4 gap-3">
-        <div className="card p-3"><div className="text-xs text-slate-400">CA encaissé</div><div className="font-extrabold">{formatPrice(total)}</div></div>
-        <div className="card p-3"><div className="text-xs text-slate-400">Remboursements</div><div className="font-extrabold">{formatPrice(refunds)}</div></div>
-        <div className="card p-3"><div className="text-xs text-slate-400">Réservations</div><div className="font-extrabold">{rows.length}</div></div>
-        <div className="card p-3"><div className="text-xs text-slate-400">Commission ED</div><div className="text-xs text-slate-500">À trancher</div></div>
+        <div className="card p-3"><div className="text-xs text-slate-400">{t("agency.reports.cash")}</div><div className="font-extrabold">{formatPrice(total)}</div></div>
+        <div className="card p-3"><div className="text-xs text-slate-400">{t("agency.reports.refunds")}</div><div className="font-extrabold">{formatPrice(refunds)}</div></div>
+        <div className="card p-3"><div className="text-xs text-slate-400">{t("agency.reports.bookings")}</div><div className="font-extrabold">{rows.length}</div></div>
+        <div className="card p-3"><div className="text-xs text-slate-400">{t("agency.reports.commission")}</div><div className="text-xs text-slate-500">{t("agency.reports.commissionSoon")}</div></div>
       </div>
       <div className="grid sm:grid-cols-2 gap-2">
         {(["app", "guichet"] as const).map((c) => (
           <div key={c} className="card p-3">
-            <div className="text-xs font-bold" style={{ color: CHANNEL_COLOR[c] }}>{CHANNEL_LABEL[c]}</div>
+            <div className="text-xs font-bold" style={{ color: CHANNEL_COLOR[c] }}>{t(`agency.channel.${c}`)}</div>
             <div className="font-extrabold">{formatPrice(byCh[c])}</div>
           </div>
         ))}

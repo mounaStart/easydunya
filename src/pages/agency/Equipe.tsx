@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
 import { upsertStaff } from "../../lib/agency/store";
 import { PERM_PRESETS } from "../../lib/agency/types";
 
 export default function AgencyEquipe() {
+  const { t } = useTranslation();
   const { staffAll } = useAgency();
   const [sOpen, setSOpen] = useState(false);
   const [login, setLogin] = useState("");
@@ -28,7 +30,7 @@ export default function AgencyEquipe() {
       });
       setSOpen(false);
     } catch (er) {
-      setErr(er instanceof Error ? er.message : "Erreur");
+      setErr(er instanceof Error ? er.message : t("common.error"));
     }
   }
 
@@ -36,12 +38,12 @@ export default function AgencyEquipe() {
     <div className="space-y-6">
       <section>
         <div className="flex justify-between mb-2">
-          <h2 className="h2">Mon équipe</h2>
+          <h2 className="h2">{t("agency.team.title")}</h2>
           <button type="button" className="btn-primary text-sm" onClick={() => setSOpen(true)}>
-            Inviter
+            {t("agency.team.invite")}
           </button>
         </div>
-        <p className="text-xs text-slate-500 mb-3">Version petites agences : un seul guichet, pas de sous-agence.</p>
+        <p className="text-xs text-slate-500 mb-3">{t("agency.team.lead")}</p>
         {staffAll.map((s) => (
           <div key={s.id} className="card p-3 mb-2 flex justify-between">
             <div>
@@ -49,7 +51,7 @@ export default function AgencyEquipe() {
                 {s.name} <span className="text-xs font-normal text-slate-400">@{s.login}</span>
               </div>
               <div className="text-xs text-slate-500">
-                {s.role === "admin" ? "Propriétaire" : "Employé"} · {s.perms.join(", ")}
+                {s.role === "admin" ? t("agency.owner") : t("agency.employee")} · {s.perms.join(", ")}
               </div>
             </div>
             {s.role !== "admin" && (
@@ -57,7 +59,7 @@ export default function AgencyEquipe() {
                 type="button"
                 className="text-xs"
                 onClick={() => {
-                  if (!confirm(s.active ? "Désactiver ce compte ?" : "Réactiver ce compte ?")) return;
+                  if (!confirm(s.active ? t("agency.team.deactivateConfirm") : t("agency.team.activateConfirm"))) return;
                   upsertStaff({
                     id: s.id,
                     name: s.name,
@@ -70,7 +72,7 @@ export default function AgencyEquipe() {
                   });
                 }}
               >
-                {s.active ? "Désactiver" : "Activer"}
+                {s.active ? t("agency.team.deactivate") : t("agency.team.activate")}
               </button>
             )}
           </div>
@@ -79,19 +81,19 @@ export default function AgencyEquipe() {
       {sOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <form onSubmit={addS} className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-2">
-            <h2 className="h2">Inviter un employé</h2>
-            <input className="input" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Identifiant" required />
-            <input className="input" value={display} onChange={(e) => setDisplay(e.target.value)} placeholder="Nom affiché" required />
+            <h2 className="h2">{t("agency.team.inviteTitle")}</h2>
+            <input className="input" value={login} onChange={(e) => setLogin(e.target.value)} placeholder={t("agency.team.login")} required />
+            <input className="input" value={display} onChange={(e) => setDisplay(e.target.value)} placeholder={t("agency.team.displayName")} required />
             <input className="input" type="password" value={pass} onChange={(e) => setPass(e.target.value)} />
             <select className="input" value={preset} onChange={(e) => setPreset(e.target.value as typeof preset)}>
               {(Object.keys(PERM_PRESETS) as Array<keyof typeof PERM_PRESETS>).map((k) => (
-                <option key={k} value={k}>{PERM_PRESETS[k].label}</option>
+                <option key={k} value={k}>{t(`agency.preset.${k}`)}</option>
               ))}
             </select>
             {err && <p className="text-sm text-rose-600">{err}</p>}
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => setSOpen(false)}>Fermer</button>
-              <button className="btn-primary">Inviter</button>
+              <button type="button" className="btn-ghost" onClick={() => setSOpen(false)}>{t("agency.close")}</button>
+              <button className="btn-primary">{t("agency.team.invite")}</button>
             </div>
           </form>
         </div>

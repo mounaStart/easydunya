@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
+import { AGENCY_CITIES, canonicalCityKey } from "./agency/cities";
 import { ensureGoogleMapsLoaded, getGoogleMapsApiKey } from "./googleMapsLoader";
 import { distanceKm } from "./utils";
 
@@ -264,38 +265,16 @@ function pickFromFormattedAddress(formatted?: string): string | null {
 }
 
 /** Villes Easy Dunya — repli si le géocodage Google échoue (APK / clé API). */
-const MAURITANIA_CITIES = [
-  { name: "Nouakchott", lat: 18.0681, lng: -15.97 },
-  { name: "Nouadhibou", lat: 20.9456, lng: -17.035 },
-  { name: "Rosso", lat: 16.5223, lng: -15.8109 },
-  { name: "Boghé", lat: 16.5925, lng: -14.2756 },
-  { name: "Kaédi", lat: 16.1487, lng: -13.511 },
-  { name: "Aleg", lat: 17.0522, lng: -13.9179 },
-  { name: "Kiffa", lat: 16.6167, lng: -11.4144 },
-  { name: "Aioun", lat: 16.661, lng: -9.6204 },
-  { name: "Néma", lat: 16.6126, lng: -7.2579 },
-  { name: "Atar", lat: 20.5146, lng: -13.055 },
-  { name: "Zouérat", lat: 22.7268, lng: -12.4786 },
-  { name: "Sélibaby", lat: 15.1699, lng: -12.1902 },
-  { name: "Tidjikja", lat: 18.5421, lng: -11.4415 },
-] as const;
+const MAURITANIA_CITIES = AGENCY_CITIES.map((c) => ({
+  name: c.name_fr,
+  lat: c.lat,
+  lng: c.lng,
+}));
 
 /** Noms de ville canoniques FR + AR (alignés sur la table cities). */
-const CITY_LOCALIZED: Record<string, { fr: string; ar: string }> = {
-  nouakchott: { fr: "Nouakchott", ar: "نواكشوط" },
-  nouadhibou: { fr: "Nouadhibou", ar: "نواذيبو" },
-  rosso: { fr: "Rosso", ar: "روصو" },
-  boghe: { fr: "Boghé", ar: "بوغي" },
-  kaedi: { fr: "Kaédi", ar: "كيهيدي" },
-  aleg: { fr: "Aleg", ar: "ألاك" },
-  kiffa: { fr: "Kiffa", ar: "كيفا" },
-  aioun: { fr: "Aioun", ar: "العيون" },
-  nema: { fr: "Néma", ar: "النعمة" },
-  atar: { fr: "Atar", ar: "أطار" },
-  zouerat: { fr: "Zouérat", ar: "الزويرات" },
-  selibaby: { fr: "Sélibaby", ar: "سيليبابي" },
-  tidjikja: { fr: "Tidjikja", ar: "تجكجة" },
-};
+const CITY_LOCALIZED: Record<string, { fr: string; ar: string }> = Object.fromEntries(
+  AGENCY_CITIES.map((c) => [canonicalCityKey(c.name_fr), { fr: c.name_fr, ar: c.name_ar }])
+);
 
 function cityLookupKey(name: string): string | null {
   const trimmed = name.trim();
