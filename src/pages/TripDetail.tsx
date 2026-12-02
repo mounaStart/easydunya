@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTrip } from "../hooks/useTrips";
 import { useAuth } from "../hooks/useAuth";
@@ -15,6 +15,7 @@ import {
   copyToClipboard,
   formatPrice,
   formatPeriod,
+  parseRequestedSeats,
   relativeDateLabel,
   shareViaWhatsApp,
 } from "../lib/utils";
@@ -94,12 +95,13 @@ function InfoRow({
 
 export default function TripDetail() {
   const { tripId } = useParams();
+  const [searchParams] = useSearchParams();
   const { trip, loading } = useTrip(tripId);
   const { t, i18n } = useTranslation();
   const { user, profile } = useAuth();
   const navigate = useNavigate();
 
-  const [seats, setSeats] = useState(1);
+  const [seats, setSeats] = useState(() => parseRequestedSeats(searchParams.get("seats")) ?? 1);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [booking, setBooking] = useState<Booking | null>(null);
@@ -138,6 +140,14 @@ export default function TripDetail() {
   }
 
   const gpsReady = hasGpsCoords(sessionLocation);
+
+  const seatsQuery = searchParams.get("seats");
+  useEffect(() => {
+    if (!trip) return;
+    const max = Math.max(1, trip.seats_available);
+    const want = parseRequestedSeats(seatsQuery) ?? 1;
+    setSeats(Math.min(Math.max(1, want), max));
+  }, [trip?.id, trip?.seats_available, seatsQuery]);
 
   useEffect(() => {
     const loc = locationFromProfile(profile);
@@ -433,7 +443,7 @@ export default function TripDetail() {
         !user ? (
           <div className="card p-6 text-center space-y-3">
             <p className="muted">{t("reservation.loginPrompt")}</p>
-            <Link to="/login" state={{ from: `/trips/${trip.id}` }} className="btn-primary w-full">
+            <Link to="/login" state={{ from: `/trips/${trip.id}?seats=${seats}` }} className="btn-primary w-full">
               {t("auth.signIn")}
             </Link>
           </div>
@@ -463,7 +473,7 @@ export default function TripDetail() {
           <p className="muted">{t("reservation.loginPrompt")}</p>
           <Link
             to="/login"
-            state={{ from: `/trips/${trip.id}` }}
+            state={{ from: `/trips/${trip.id}?seats=${seats}` }}
             className="btn-primary w-full"
           >
             {t("auth.signIn")}

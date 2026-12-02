@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { legLabel } from "../../lib/agency/trip";
 import type { Agency, AgencyBooking, AgencyTrip } from "../../lib/agency/types";
 import { formatPrice } from "../../lib/utils";
@@ -13,6 +14,7 @@ export default function TicketCard({
   booking: AgencyBooking;
   compact?: boolean;
 }) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const when = new Date(trip.departAt);
   const payLabel = booking.pay === "paye" ? "Payé" : booking.pay === "a_payer" ? "À payer" : booking.pay;
   const route = legLabel(trip, booking.fromIdx, booking.toIdx);
@@ -35,9 +37,27 @@ export default function TicketCard({
     await navigator.clipboard.writeText(text);
   }
 
+  function printReceipt() {
+    const root = cardRef.current;
+    if (!root) {
+      window.print();
+      return;
+    }
+    document.querySelectorAll(".print-receipt.is-print-target").forEach((el) => {
+      el.classList.remove("is-print-target");
+    });
+    root.classList.add("is-print-target");
+    const cleanup = () => {
+      root.classList.remove("is-print-target");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+  }
+
   return (
-    <div className="card overflow-hidden border-brand-100">
-      <div className="px-4 py-3 text-white" style={{ backgroundImage: "var(--brand-gradient)" }}>
+    <div ref={cardRef} className="print-receipt card overflow-hidden border-brand-100">
+      <div className="ticket-band px-4 py-3 text-white" style={{ backgroundImage: "var(--brand-gradient)" }}>
         <div className="text-xs opacity-90">{agency.name}</div>
         <div className="font-extrabold text-lg">{route}</div>
         <div className="text-sm opacity-90">
@@ -68,14 +88,14 @@ export default function TicketCard({
         </div>
       </div>
       {!compact && (
-        <div className="px-4 pb-4 flex flex-wrap gap-2">
+        <div className="no-print px-4 pb-4 flex flex-wrap gap-2">
           <button type="button" className="btn-secondary text-xs" onClick={() => void copy()}>
             Copier
           </button>
           <button type="button" className="btn-primary text-xs" onClick={share}>
             WhatsApp
           </button>
-          <button type="button" className="btn-ghost text-xs" onClick={() => window.print()}>
+          <button type="button" className="btn-ghost text-xs" onClick={printReceipt}>
             Reçu
           </button>
         </div>

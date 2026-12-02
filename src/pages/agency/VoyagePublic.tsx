@@ -7,7 +7,7 @@ import { stopIndicesForRoute } from "../../lib/agency/public";
 import { bookFromApp, getAgencyDb, subscribeAgency } from "../../lib/agency/store";
 import { firstFreeSeats, freeOnLegs, freeSeatCount } from "../../lib/agency/rules";
 import { displayFromPrice, farePrice, lastStopIndex, tripStops } from "../../lib/agency/trip";
-import { formatPrice } from "../../lib/utils";
+import { formatPrice, parseRequestedSeats } from "../../lib/utils";
 
 export default function AgencyVoyagePublic() {
   const { tripId } = useParams();
@@ -25,19 +25,24 @@ export default function AgencyVoyagePublic() {
   const seeded = trip ? stopIndicesForRoute(trip, fromQ, toQ) : null;
   const [fromIdx, setFromIdx] = useState(seeded?.fromIdx ?? 0);
   const [toIdx, setToIdx] = useState(seeded?.toIdx ?? last);
-  const [seats, setSeats] = useState(1);
+  const [seats, setSeats] = useState(() => parseRequestedSeats(search.get("seats")) ?? 1);
   const [name, setName] = useState(profile?.full_name ?? "");
   const [phone, setPhone] = useState((profile?.phone ?? "").replace(/\D/g, "").slice(-8));
   const [err, setErr] = useState<string | null>(null);
   const [doneId, setDoneId] = useState<string | null>(null);
   const booking = db.bookings.find((b) => b.id === doneId);
 
+  const seatsQuery = search.get("seats");
   useEffect(() => {
     if (!trip) return;
     const next = stopIndicesForRoute(trip, fromQ, toQ);
     setFromIdx(next?.fromIdx ?? 0);
-    setToIdx(next?.toIdx ?? lastStopIndex(trip));
-  }, [trip?.id, fromQ, toQ]);
+    const to = next?.toIdx ?? lastStopIndex(trip);
+    setToIdx(to);
+    const free = freeOnLegs(db, trip, next?.fromIdx ?? 0, to);
+    const want = parseRequestedSeats(seatsQuery) ?? 1;
+    setSeats(Math.min(Math.max(1, want), Math.max(1, free)));
+  }, [trip?.id, fromQ, toQ, seatsQuery]);
 
   if (!trip || !agency || trip.status !== "publie") {
     return (

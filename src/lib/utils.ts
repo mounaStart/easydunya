@@ -5,6 +5,20 @@ export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
+/** Nombre de places demandé dans l’URL de recherche (?seats=). */
+export function parseRequestedSeats(raw: string | null | undefined): number | null {
+  if (raw == null || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return Math.min(60, Math.floor(n));
+}
+
+export function withSeatsQuery(path: string, seats?: number): string {
+  if (!seats || seats < 1) return path;
+  const join = path.includes("?") ? "&" : "?";
+  return `${path}${join}seats=${Math.floor(seats)}`;
+}
+
 /** Date du jour en Mauritanie (YYYY-MM-DD) — min pour les champs date. */
 export function isoToday(): string {
   return civilDateInTimeZone(new Date());
