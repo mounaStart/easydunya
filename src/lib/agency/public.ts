@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { TripPublic } from "../types";
-import { AGENCY_CITIES, FALLBACK_TRIP_CITIES } from "./cities";
+import { AGENCY_CITIES, FALLBACK_TRIP_CITIES, cityByName } from "./cities";
 import { freeSeatCount } from "./rules";
 import { getAgencyDb, hydrateAgencyCloud, publishedTripsForSearch, subscribeAgency } from "./store";
 import { displayFromPrice, isMultiStop, tripStops } from "./trip";
@@ -60,11 +60,11 @@ export function agencyToTripPublic(db: AgencyDB, t: AgencyTrip): TripPublic {
     vehicle_seats: vehicle?.seats ?? t.seats,
     driver_photo: null,
     from_name_fr: t.fromName,
-    from_name_ar: t.fromName,
+    from_name_ar: cityByName(t.fromName)?.name_ar ?? t.fromName,
     from_lat: from.lat,
     from_lng: from.lng,
     to_name_fr: t.toName,
-    to_name_ar: t.toName,
+    to_name_ar: cityByName(t.toName)?.name_ar ?? t.toName,
     to_lat: to.lat,
     to_lng: to.lng,
     depart_lat: from.lat,

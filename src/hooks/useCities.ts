@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { mergeCatalogCities } from "../lib/agency/cities";
 import { supabase } from "../lib/supabase";
 import { filterTripCities } from "../lib/tripCities";
 import type { City } from "../lib/types";
@@ -25,7 +26,10 @@ export function useCities() {
     };
   }, []);
 
-  const tripCities = useMemo(() => filterTripCities(cities), [cities]);
+  const tripCities = useMemo(
+    () => filterTripCities(mergeCatalogCities(cities)),
+    [cities]
+  );
 
   return { cities, tripCities, loading };
 }

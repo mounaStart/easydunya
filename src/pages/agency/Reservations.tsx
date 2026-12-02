@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
 import { refundForCancel } from "../../lib/agency/rules";
 import { cancelBooking } from "../../lib/agency/store";
-import { CHANNEL_COLOR, CHANNEL_LABEL } from "../../lib/agency/types";
+import { CHANNEL_COLOR } from "../../lib/agency/types";
 import { legLabel } from "../../lib/agency/trip";
 import { formatPrice } from "../../lib/utils";
 
 export default function AgencyReservations() {
+  const { t, i18n } = useTranslation();
   const { bookings, trips, agency } = useAgency();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -24,36 +26,36 @@ export default function AgencyReservations() {
     [bookings, q, status, channel]
   );
   const b = bookings.find((x) => x.id === selected);
-  const t = trips.find((x) => x.id === b?.tripId);
+  const trip = trips.find((x) => x.id === b?.tripId);
 
   return (
     <div className="grid lg:grid-cols-[1fr_20rem] gap-4">
       <div>
         <div className="flex flex-wrap gap-2 mb-3">
-          <input className="input flex-1 min-w-[10rem]" placeholder="Nom, tél, code" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input flex-1 min-w-[10rem]" placeholder={t("agency.searchBooking")} value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="input w-36" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Tous statuts</option>
-            <option value="confirmee">Confirmée</option>
-            <option value="attente">En attente</option>
-            <option value="annulee">Annulée</option>
-            <option value="terminee">Terminée</option>
+            <option value="">{t("agency.allStatuses")}</option>
+            <option value="confirmee">{t("agency.bookingStatus.confirmee")}</option>
+            <option value="attente">{t("agency.bookingStatus.attente")}</option>
+            <option value="annulee">{t("agency.bookingStatus.annulee")}</option>
+            <option value="terminee">{t("agency.bookingStatus.terminee")}</option>
           </select>
           <select className="input w-36" value={channel} onChange={(e) => setChannel(e.target.value)}>
-            <option value="">Tous canaux</option>
-            <option value="app">App</option>
-            <option value="guichet">Guichet</option>
+            <option value="">{t("agency.allChannels")}</option>
+            <option value="app">{t("agency.channel.app")}</option>
+            <option value="guichet">{t("agency.channel.guichet")}</option>
           </select>
         </div>
         <div className="overflow-x-auto card">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-slate-400">
-                <th className="p-2">Code</th>
-                <th>Passager</th>
-                <th>Places</th>
-                <th>Canal</th>
-                <th>Statut</th>
-                <th>Total</th>
+              <tr className="text-start text-xs text-slate-400">
+                <th className="p-2">{t("agency.colCode")}</th>
+                <th>{t("agency.colPassenger")}</th>
+                <th>{t("agency.colSeats")}</th>
+                <th>{t("agency.colChannel")}</th>
+                <th>{t("agency.colStatus")}</th>
+                <th>{t("agency.colTotal")}</th>
               </tr>
             </thead>
             <tbody>
@@ -69,8 +71,8 @@ export default function AgencyReservations() {
                     <div className="text-[10px] text-slate-400">{row.phone}</div>
                   </td>
                   <td>{row.seatNos.join(", ")}</td>
-                  <td style={{ color: CHANNEL_COLOR[row.channel] }}>{CHANNEL_LABEL[row.channel]}</td>
-                  <td>{row.status}</td>
+                  <td style={{ color: CHANNEL_COLOR[row.channel] }}>{t(`agency.channel.${row.channel}`)}</td>
+                  <td>{t(`agency.bookingStatus.${row.status}`)}</td>
                   <td>{formatPrice(row.total)}</td>
                 </tr>
               ))}
@@ -79,34 +81,34 @@ export default function AgencyReservations() {
         </div>
       </div>
       <aside>
-        {!b || !t || !agency ? (
-          <p className="muted text-sm">Sélectionnez une réservation.</p>
+        {!b || !trip || !agency ? (
+          <p className="muted text-sm">{t("agency.selectBooking")}</p>
         ) : (
           <div className="card p-4 space-y-2 text-sm">
             <div className="font-bold">{b.passenger}</div>
             <div className="text-xs text-slate-500">
               {b.code} · {b.phone}
             </div>
-            <div>{legLabel(t, b.fromIdx, b.toIdx)}</div>
-            <div>Places {b.seatNos.join(", ")}</div>
+            <div>{legLabel(trip, b.fromIdx, b.toIdx, i18n.language)}</div>
+            <div>{t("agency.seatsLine", { seats: b.seatNos.join(", ") })}</div>
             <div>
-              {formatPrice(b.total)} · {b.pay}
+              {formatPrice(b.total)} · {t(`agency.pay.${b.pay}`)}
             </div>
             {b.status !== "annulee" && b.status !== "terminee" && (
               <button
                 type="button"
                 className="btn-ghost text-rose-700 text-sm"
                 onClick={() => {
-                  const rf = refundForCancel(agency, t, b);
-                  if (!confirm(`Annuler ? Remboursement estimé ${formatPrice(rf.refund)}.`)) return;
+                  const rf = refundForCancel(agency, trip, b);
+                  if (!confirm(t("agency.cancelBookingConfirm", { amount: formatPrice(rf.refund) }))) return;
                   try {
-                    cancelBooking(b.id, "Annulation agence");
+                    cancelBooking(b.id, t("agency.cancelBooking"));
                   } catch (e) {
-                    alert(e instanceof Error ? e.message : "Erreur");
+                    alert(e instanceof Error ? e.message : t("common.error"));
                   }
                 }}
               >
-                Annuler
+                {t("agency.cancelBooking")}
               </button>
             )}
           </div>
