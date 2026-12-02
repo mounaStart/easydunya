@@ -10,7 +10,7 @@ import { useCityCounts, useUpcomingTrips } from "../hooks/useTrips";
 import { agencyTripPath, isAgencyTripPublicId, publicTripMatchesCities, useAgencyPublicTrips } from "../lib/agency/public";
 import type { TripPublic } from "../lib/types";
 import { useAppRefresh } from "../lib/appRefresh";
-import { distanceKm, formatPrice, formatPeriod, isoToday, relativeDateLabel } from "../lib/utils";
+import { distanceKm, formatPrice, formatPeriod, isoToday, relativeDateLabel, withSeatsQuery } from "../lib/utils";
 
 const NOUAKCHOTT_ID = "11111111-1111-1111-1111-000000000001";
 const BOGHE_ID = "11111111-1111-1111-1111-000000000004";
@@ -95,6 +95,7 @@ export default function Home() {
         const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         if (local !== date) return false;
       }
+      if (passengers > 1 && tr.seats_available < passengers) return false;
       return true;
     });
 
@@ -134,7 +135,7 @@ export default function Home() {
 
     const within = withDist.filter((x) => x.dist != null && x.dist <= chosen!);
     return { items: within, radiusKm: chosen };
-  }, [trips, fromId, toId, date, nearMode, userPos]);
+  }, [trips, fromId, toId, date, passengers, nearMode, userPos]);
 
   const browseAll = useMemo(
     () => trips.map((tr) => ({ tr, dist: null as number | null })),
@@ -383,6 +384,7 @@ export default function Home() {
           isAr={isAr}
           fromId={fromId}
           toId={toId}
+          passengers={passengers}
           t={t}
         />
       </div>
@@ -575,6 +577,7 @@ function SearchResults({
   isAr,
   fromId,
   toId,
+  passengers,
   t,
 }: {
   loading: boolean;
@@ -593,6 +596,7 @@ function SearchResults({
   isAr: boolean;
   fromId?: string;
   toId?: string;
+  passengers: number;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   const isEmpty = !loading && resultCount === 0;
@@ -649,7 +653,11 @@ function SearchResults({
             {results.map(({ tr, dist }) => (
               <Link
                 key={tr.id}
-                to={isAgencyTripPublicId(tr.id) ? agencyTripPath(tr.id, fromId, toId) : `/trips/${tr.id}`}
+                to={
+                  isAgencyTripPublicId(tr.id)
+                    ? agencyTripPath(tr.id, fromId, toId, passengers)
+                    : withSeatsQuery(`/trips/${tr.id}`, passengers)
+                }
                 className="card p-4 flex items-start gap-3 hover:shadow-md transition"
               >
                 <div className="text-center shrink-0 w-14">

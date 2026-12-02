@@ -114,10 +114,36 @@
   letter-spacing: 0.25em;
 }
 
-/* Impression du reçu */
+/* Impression du reçu (passager #receipt, agence .print-receipt) */
 @media print {
-  body * { visibility: hidden; }
-  #receipt, #receipt * { visibility: visible; }
-  #receipt { position: absolute; left: 0; top: 0; width: 100%; }
+  @page { margin: 12mm; }
+  html, body {
+    background: #fff !important;
+    color: #0f172a !important;
+  }
+  body * { visibility: hidden !important; }
+  #receipt,
+  #receipt *,
+  .print-receipt.is-print-target,
+  .print-receipt.is-print-target * {
+    visibility: visible !important;
+  }
+  #receipt,
+  .print-receipt.is-print-target {
+    position: absolute !important;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-receipt.is-print-target .ticket-band {
+    background: #e8f1fb !important;
+    color: #0f172a !important;
+  }
   .no-print { display: none !important; }
 }

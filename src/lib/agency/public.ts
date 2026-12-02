@@ -18,11 +18,12 @@ export function isAgencyTripPublicId(id: string | undefined | null): boolean {
   return !!id && id.startsWith(AGENCY_TRIP_PREFIX);
 }
 
-export function agencyTripPath(id: string, fromId?: string, toId?: string): string {
+export function agencyTripPath(id: string, fromId?: string, toId?: string, seats?: number): string {
   const raw = id.startsWith(AGENCY_TRIP_PREFIX) ? id.slice(AGENCY_TRIP_PREFIX.length) : id;
   const q = new URLSearchParams();
   if (fromId) q.set("from", fromId);
   if (toId) q.set("to", toId);
+  if (seats && seats >= 1) q.set("seats", String(Math.floor(seats)));
   const qs = q.toString();
   return `/agence/voyage/${raw}${qs ? `?${qs}` : ""}`;
 }
