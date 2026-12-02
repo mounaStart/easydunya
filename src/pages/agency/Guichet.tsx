@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import SeatMap from "../../components/agency/SeatMap";
 import TicketCard from "../../components/agency/TicketCard";
 import { useCities } from "../../hooks/useCities";
+import { cityLabel, localizeCityName } from "../../lib/agency/cities";
 import { useAgency } from "../../lib/agency/useAgency";
 import { FALLBACK_TRIP_CITIES } from "../../lib/agency/public";
 import { firstFreeSeats, freeOnLegs, freeSeatCount, hasAnyFreeSeat } from "../../lib/agency/rules";
@@ -11,14 +13,14 @@ import type { AgencyPayMethod, AgencyPayStatus } from "../../lib/agency/types";
 import { formatPrice } from "../../lib/utils";
 
 export default function AgencyGuichet() {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const locale = lang.startsWith("ar") ? "ar-MR" : "fr-FR";
   const { trips, db, agency, bookings } = useAgency();
   const { tripCities } = useCities();
-  const destNames = useMemo(() => {
+  const destCities = useMemo(() => {
     const list = tripCities.length ? tripCities : FALLBACK_TRIP_CITIES;
-    return [...list]
-      .map((c) => c.name_fr)
-      .filter(Boolean)
-      .sort((a, b) => a.localeCompare(b, "fr"));
+    return [...list].sort((a, b) => a.name_fr.localeCompare(b.name_fr, "fr"));
   }, [tripCities]);
   const upcoming = trips
     .filter((t) => t.status === "publie" && new Date(t.departAt).getTime() > Date.now())
@@ -84,7 +86,7 @@ export default function AgencyGuichet() {
       });
       setDone(b.id);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Erreur");
+      setErr(e instanceof Error ? e.message : t("common.error"));
       setSeats(trip ? firstFreeSeats(db, trip, seats.length || 1, fromIdx, toIdx) : []);
     }
   }
@@ -106,7 +108,7 @@ export default function AgencyGuichet() {
             setStep(1);
           }}
         >
-          Nouvelle vente
+          {t("agency.counter.newSale")}
         </button>
       </div>
     );
@@ -118,7 +120,7 @@ export default function AgencyGuichet() {
         <div className="flex gap-2 text-xs font-bold mb-3">
           {[1, 2, 3].map((n) => (
             <span key={n} className={`px-2 py-1 rounded-full ${step === n ? "bg-brand-600 text-white" : "bg-slate-100"}`}>
-              {n}. {n === 1 ? "Départ" : n === 2 ? "Places" : "Passager"}
+              {n}. {n === 1 ? t("agency.counter.stepTrip") : n === 2 ? t("agency.counter.stepSeats") : t("agency.counter.stepPassenger")}
             </span>
           ))}
         </div>
@@ -126,27 +128,27 @@ export default function AgencyGuichet() {
         {step === 1 && (
           <div className="space-y-2">
             <select className="input" value={dest} onChange={(e) => setDest(e.target.value)}>
-              <option value="">Toutes destinations</option>
-              {destNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
+              <option value="">{t("agency.counter.allDestinations")}</option>
+              {destCities.map((c) => (
+                <option key={c.id} value={c.name_fr}>
+                  {cityLabel(c, lang)}
                 </option>
               ))}
             </select>
-            {list.map((t) => {
-              const free = freeSeatCount(db, t);
+            {list.map((tr) => {
+              const free = freeSeatCount(db, tr);
               return (
                 <button
-                  key={t.id}
+                  key={tr.id}
                   type="button"
-                  disabled={!hasAnyFreeSeat(db, t)}
-                  onClick={() => pickTrip(t.id)}
-                  className="card p-3 w-full text-left disabled:opacity-40"
+                  disabled={!hasAnyFreeSeat(db, tr)}
+                  onClick={() => pickTrip(tr.id)}
+                  className="card p-3 w-full text-start disabled:opacity-40"
                 >
-                  <div className="font-bold">{t.fromName} → {t.toName}</div>
+                  <div className="font-bold">{localizeCityName(tr.fromName, lang)} → {localizeCityName(tr.toName, lang)}</div>
                   <div className="text-xs text-slate-500">
-                    {new Date(t.departAt).toLocaleString("fr-FR")} · dès {formatPrice(displayFromPrice(t))} · {free} places
-                    {t.stops && t.stops.length >= 3 ? ` · via ${t.stops.slice(1, -1).map((s) => s.city).join(", ")}` : ""}
+                    {new Date(tr.departAt).toLocaleString(locale)} · {t("agency.counter.fromPrice", { price: formatPrice(displayFromPrice(tr)) })} · {t("agency.counter.seatsCount", { n: free })}
+                    {tr.stops && tr.stops.length >= 3 ? ` · ${t("agency.counter.via", { cities: tr.stops.slice(1, -1).map((s) => localizeCityName(s.city, lang)).join(", ") })}` : ""}
                   </div>
                 </button>
               );
@@ -158,24 +160,24 @@ export default function AgencyGuichet() {
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <button type="button" className="btn-ghost text-sm" onClick={() => setStep(1)}>←</button>
-              <div className="font-bold">{trip.fromName} → {trip.toName}</div>
+              <div className="font-bold">{localizeCityName(trip.fromName, lang)} → {localizeCityName(trip.toName, lang)}</div>
             </div>
             {stops.length >= 3 && (
               <div className="grid grid-cols-2 gap-2">
                 <select className="input" value={fromIdx} onChange={(e) => applyLeg(Number(e.target.value), toIdx)}>
                   {stops.filter((s) => s.index < last).map((s) => (
-                    <option key={s.index} value={s.index}>Montée {s.city}</option>
+                    <option key={s.index} value={s.index}>{t("agency.places.board", { city: localizeCityName(s.city, lang) })}</option>
                   ))}
                 </select>
                 <select className="input" value={toIdx} onChange={(e) => applyLeg(fromIdx, Number(e.target.value))}>
                   {stops.filter((s) => s.index > fromIdx).map((s) => (
-                    <option key={s.index} value={s.index}>Descente {s.city}</option>
+                    <option key={s.index} value={s.index}>{t("agency.places.alight", { city: localizeCityName(s.city, lang) })}</option>
                   ))}
                 </select>
               </div>
             )}
             <p className="text-sm font-semibold">
-              {legLabel(trip, fromIdx, toIdx)} · {formatPrice(unit)} · {freeLeg} libres
+              {legLabel(trip, fromIdx, toIdx, lang)} · {formatPrice(unit)} · {t("agency.counter.freeOnLeg", { n: freeLeg })}
             </p>
             <div className="flex items-center gap-2">
               <button type="button" className="w-10 h-10 rounded-xl border" onClick={() => setSeats((s) => s.slice(0, -1))} disabled={seats.length <= 1}>−</button>
@@ -190,27 +192,27 @@ export default function AgencyGuichet() {
               >
                 +
               </button>
-              <span className="text-sm text-slate-500">Places {seats.join(", ") || "—"}</span>
+              <span className="text-sm text-slate-500">{t("agency.counter.seatsLabel", { seats: seats.join(", ") || "—" })}</span>
             </div>
             <SeatMap db={db} trip={trip} selected={seats} onToggle={toggle} interactive fromIdx={fromIdx} toIdx={toIdx} />
             <button type="button" className="btn-primary" disabled={!seats.length} onClick={() => setStep(3)}>
-              Continuer
+              {t("agency.counter.continue")}
             </button>
           </div>
         )}
 
         {step === 3 && trip && (
           <div className="space-y-3 max-w-md">
-            <button type="button" className="btn-ghost text-sm" onClick={() => setStep(2)}>← Places</button>
-            <input className="input" placeholder="Nom du passager" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className="input" placeholder="Téléphone 8 chiffres" inputMode="numeric" maxLength={8} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
+            <button type="button" className="btn-ghost text-sm" onClick={() => setStep(2)}>{t("agency.counter.backSeats")}</button>
+            <input className="input" placeholder={t("agency.counter.passengerName")} value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="input" placeholder={t("agency.counter.phone8")} inputMode="numeric" maxLength={8} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
             <select className="input" value={pay} onChange={(e) => setPay(e.target.value as AgencyPayStatus)}>
-              <option value="paye">Encaisser maintenant</option>
-              <option value="a_payer">Réserver sans paiement</option>
+              <option value="paye">{t("agency.counter.payNow")}</option>
+              <option value="a_payer">{t("agency.counter.reserveUnpaid")}</option>
             </select>
             {pay === "paye" && (
               <select className="input" value={method} onChange={(e) => setMethod(e.target.value as AgencyPayMethod)}>
-                <option value="especes">Espèces</option>
+                <option value="especes">{t("agency.counter.cash")}</option>
                 <option value="bankily">Bankily</option>
                 <option value="masrvi">Masrvi</option>
                 <option value="sedad">Sedad</option>
@@ -219,13 +221,13 @@ export default function AgencyGuichet() {
             <p className="font-extrabold">{formatPrice(unit * seats.length)}</p>
             {err && <p className="text-sm text-rose-600">{err}</p>}
             <button type="button" className="btn-primary w-full" disabled={name.trim().length < 2 || phone.length !== 8} onClick={sell}>
-              Valider la vente
+              {t("agency.counter.validate")}
             </button>
           </div>
         )}
       </div>
       <aside>
-        <h3 className="text-sm font-bold mb-2">Dernières ventes</h3>
+        <h3 className="text-sm font-bold mb-2">{t("agency.counter.recent")}</h3>
         <div className="space-y-2">
           {recent.map((b) => (
             <div key={b.id} className="card p-2 text-xs">

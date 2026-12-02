@@ -18,14 +18,14 @@ export default function LangSwitcher({ variant = "toggle" }: LangSwitcherProps) 
         <select
           value={current}
           onChange={(e) => set(e.target.value as "fr" | "ar")}
-          className="appearance-none rounded-full border border-slate-200 bg-white pl-2.5 pr-7 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 min-w-[3rem]"
+          className="appearance-none rounded-full border border-slate-200 bg-white ps-2.5 pe-7 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 min-w-[3rem]"
           aria-label="Langue"
         >
           <option value="fr">FR</option>
           <option value="ar">ع</option>
         </select>
         <svg
-          className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"
+          className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-slate-400"
           width="12"
           height="12"
           viewBox="0 0 24 24"
