@@ -190,8 +190,9 @@
     "confirmPassword": "Confirmer le mot de passe",
     "forgotPassword": "Mot de passe oublié ?",
     "forgotPasswordTitle": "Réinitialiser le mot de passe",
-    "forgotPasswordHint": "Saisissez votre numéro de téléphone et choisissez un nouveau mot de passe.",
-    "forgotPasswordSuccess": "Mot de passe mis à jour. Vous pouvez vous connecter.",
+    "forgotPasswordHint": "Pour protéger votre compte, la réinitialisation se fait avec l’équipe Easy Dunya : appelez ou écrivez sur WhatsApp au 44030511. Un mot de passe temporaire vous sera communiqué après vérification, à changer à la connexion.",
+    "forgotPasswordWhatsapp": "Contacter sur WhatsApp",
+    "forgotPasswordCall": "Appeler le 44030511",
     "resetPassword": "Réinitialiser le mot de passe"
   },
   "trip": {
@@ -420,7 +421,6 @@
       "seatsOnTrip": "places sur ce voyage",
       "quartier": "Quartier (optionnel)",
       "quartierPh": "Ex. Arafat, Tevragh-Zeina…",
-      "passwordPreview": "Mot de passe si nouveau compte",
       "submit": "Valider la réservation",
       "saving": "Enregistrement…",
       "noTrips": "Aucun voyage disponible.",
@@ -431,7 +431,7 @@
       "successTitle": "Réservation enregistrée",
       "code": "Code de confirmation",
       "password": "Mot de passe du compte",
-      "passwordHint": "À communiquer au passager : ES + son numéro. Il pourra se connecter dans l’app.",
+      "passwordHint": "Mot de passe aléatoire à communiquer au passager. Il devra le changer à sa première connexion.",
       "existingAccount": "Ce numéro avait déjà un compte passager. Seule la réservation a été créée.",
       "copy": "Copier",
       "copied": "Copié",

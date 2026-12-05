@@ -21,6 +21,12 @@ function normalizePhone(raw: string): string {
   return digits;
 }
 
+function isPredictablePassword(password: string, rawPhone?: string | null): boolean {
+  const phone = normalizePhone(rawPhone ?? "");
+  if (!phone) return false;
+  return password.replace(/\D/g, "").includes(phone);
+}
+
 function json(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -79,46 +85,49 @@ Deno.serve(async (req) => {
     return json({ error: "Le mot de passe doit contenir au moins 6 caractères." }, 400);
   }
 
-  let targetUserId: string | null = body.userId ?? null;
+  // Réinitialisation par l'admin uniquement : sans vérification de propriété
+  // du numéro (SMS), un appel anonyme permettrait de voler n'importe quel compte.
   const authHeader = req.headers.get("Authorization");
-
-  if (authHeader) {
-    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
-      global: { headers: { Authorization: authHeader } },
-      auth: { persistSession: false },
-    });
-    const {
-      data: { user },
-      error: userError,
-    } = await userClient.auth.getUser();
-    if (userError || !user) {
-      return json({ error: "Session invalide." }, 401);
-    }
-
-    const { data: adminProfile } = await admin
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (adminProfile?.role === "admin") {
-      if (!targetUserId && body.phone) {
-        const found = await findProfileByPhone(body.phone);
-        targetUserId = found?.id ?? null;
-      }
-    } else {
-      targetUserId = user.id;
-    }
-  } else if (body.phone) {
-    const found = await findProfileByPhone(body.phone);
-    if (!found || found.role === "admin") {
-      return json({ error: "Aucun compte passager ou chauffeur avec ce numéro." }, 404);
-    }
-    targetUserId = found.id;
+  if (!authHeader) {
+    return json({ error: "Connexion admin requise." }, 401);
+  }
+  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false },
+  });
+  const {
+    data: { user },
+    error: userError,
+  } = await userClient.auth.getUser();
+  if (userError || !user) {
+    return json({ error: "Session invalide." }, 401);
   }
 
+  const { data: adminProfile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (adminProfile?.role !== "admin") {
+    return json({ error: "Accès réservé à l'administrateur." }, 403);
+  }
+
+  let targetUserId: string | null = body.userId ?? null;
+  if (!targetUserId && body.phone) {
+    const found = await findProfileByPhone(body.phone);
+    targetUserId = found?.id ?? null;
+  }
   if (!targetUserId) {
     return json({ error: "Utilisateur introuvable." }, 404);
+  }
+
+  const { data: target } = await admin
+    .from("profiles")
+    .select("phone")
+    .eq("id", targetUserId)
+    .maybeSingle();
+  if (isPredictablePassword(newPassword, target?.phone)) {
+    return json({ error: "Mot de passe trop prévisible (basé sur le numéro)." }, 400);
   }
 
   const { error: updateError } = await admin.auth.admin.updateUserById(targetUserId, {
@@ -130,7 +139,7 @@ Deno.serve(async (req) => {
 
   await admin
     .from("profiles")
-    .update({ must_change_password: false })
+    .update({ must_change_password: true })
     .eq("id", targetUserId);
 
   await sendPasswordResetPush(targetUserId);
