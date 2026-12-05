@@ -76,12 +76,12 @@ export interface AgencyStaff {
   agencyId: string;
   login: string;
   email: string;
-  password: string;
   name: string;
   role: AgencyStaffRole;
   pointId: string;
   perms: AgencyPerm[];
   active: boolean;
+  mustChangePassword: boolean;
   lastLogin: string | null;
 }
 

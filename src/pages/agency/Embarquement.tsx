@@ -31,12 +31,27 @@ export default function AgencyEmbarquement() {
   const trip = trips.find((x) => x.id === tripId) ?? upcoming[0];
   const list = bookings.filter((b) => b.tripId === trip?.id && b.status !== "annulee");
 
-  function scan() {
+  const [busy, setBusy] = useState(false);
+
+  async function scan() {
+    if (busy || !code.trim()) return;
     setUnpaidId(null);
-    const r = inspectTicket(code);
+    setBusy(true);
+    try {
+      await scanInner();
+    } catch (e) {
+      setOk(false);
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function scanInner() {
+    const r = await inspectTicket(code);
     const validForTrip = !r.trip || !trip || r.trip.id === trip.id;
     if (r.result === "ok" && r.booking && validForTrip) {
-      boardTicket(r.booking.id);
+      await boardTicket(r.booking.id);
       setOk(true);
       setMsg(t(MSG_KEYS.ok));
       setCode("");
@@ -72,9 +87,9 @@ export default function AgencyEmbarquement() {
           placeholder={t("agency.board.codePlaceholder")}
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          onKeyDown={(e) => e.key === "Enter" && scan()}
+          onKeyDown={(e) => e.key === "Enter" && void scan()}
         />
-        <button type="button" className="btn-primary" onClick={scan}>
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => void scan()}>
           {t("agency.board.check")}
         </button>
       </div>
@@ -87,11 +102,20 @@ export default function AgencyEmbarquement() {
         <button
           type="button"
           className="btn-primary"
-          onClick={() => {
-            boardTicket(unpaidId, "especes");
-            setUnpaidId(null);
-            setOk(true);
-            setMsg(t("agency.board.cashed"));
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await boardTicket(unpaidId, "especes");
+              setUnpaidId(null);
+              setOk(true);
+              setMsg(t("agency.board.cashed"));
+            } catch (e) {
+              setOk(false);
+              setMsg((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           {t("agency.board.cashAndBoard")}

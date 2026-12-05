@@ -1,20 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   createAgencyByEasyDunya,
-  getAgencyDb,
-  hydrateAgencyCloud,
-  resetAgencyDemo,
+  loadPlatformAgencies,
+  resetStaffPasswordByEasyDunya,
   setAgencyStatus,
-  subscribeAgency,
+  type PlatformAgencyData,
 } from "../../lib/agency/store";
 
 export default function AdminAgences() {
-  const [, setTick] = useState(0);
-  useEffect(() => subscribeAgency(() => setTick((n) => n + 1)), []);
-  useEffect(() => {
-    void hydrateAgencyCloud();
-  }, []);
-  const db = getAgencyDb();
+  const [data, setData] = useState<PlatformAgencyData>({ agencies: [], staff: [] });
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [login, setLogin] = useState("");
   const [adminName, setAdminName] = useState("");
@@ -22,44 +17,70 @@ export default function AdminAgences() {
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("Nouakchott");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ name: string; login: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ title: string; login: string; password: string } | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await loadPlatformAgencies());
+      setLoadErr(null);
+    } catch (e) {
+      setLoadErr(e instanceof Error ? e.message : "Erreur de chargement.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     setCreated(null);
-    setBusy(true);
+    setBusy("create");
     try {
-      const r = await createAgencyByEasyDunya({
-        name,
-        address,
-        city,
-        email,
-        login,
-        adminName,
-        password,
-        phone,
-      });
-      if (r.error) setErr(r.error);
+      const r = await createAgencyByEasyDunya({ name, address, city, email, login, adminName, phone });
+      if (r.error || !r.password) setErr(r.error ?? "Création impossible.");
       else {
-        setCreated({
-          name: r.agency?.name ?? name,
-          login: r.login ?? login.trim().toLowerCase(),
-          password,
-        });
+        setCreated({ title: `Agence ${name} créée et activée.`, login: r.login ?? login, password: r.password });
         setName("");
         setLogin("");
         setAdminName("");
         setEmail("");
         setPhone("");
         setAddress("");
-        setPassword("");
+        await reload();
       }
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function changeStatus(id: string, status: "approved" | "suspended") {
+    setErr(null);
+    setBusy(id);
+    try {
+      await setAgencyStatus(id, status);
+      await reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erreur.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function resetOwner(staffId: string, agencyName: string) {
+    if (!confirm(`Générer un nouveau mot de passe temporaire pour le responsable de ${agencyName} ?`)) return;
+    setErr(null);
+    setBusy(staffId);
+    try {
+      const r = await resetStaffPasswordByEasyDunya(staffId);
+      setCreated({ title: `Nouveau mot de passe pour ${agencyName}.`, login: r.login, password: r.password });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Erreur.");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -69,14 +90,23 @@ export default function AdminAgences() {
         <div>
           <h3 className="font-bold text-lg">Créer une agence</h3>
           <p className="text-xs text-slate-500 mt-1">
-            L’agence est active tout de suite. Donnez l’identifiant et le mot de passe au propriétaire : il se
-            connecte sur la page Connexion.
+            L’agence est active tout de suite. Un mot de passe temporaire est généré : remettez-le au
+            responsable avec son identifiant. Il devra le changer à sa première connexion.
           </p>
         </div>
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom de l'agence" required />
-        <input className="input" value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Nom du propriétaire" required />
-        <input className="input" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Identifiant de connexion (ex. sahel2)" required />
-        <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail" required />
+        <input className="input" value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Nom du responsable" required />
+        <input
+          className="input"
+          value={login}
+          onChange={(e) => setLogin(e.target.value.toLowerCase().replace(/\s/g, ""))}
+          placeholder="Identifiant de connexion (ex. sahel)"
+          autoCapitalize="none"
+          pattern="[a-z0-9][a-z0-9._\-]{1,39}"
+          title="Lettres minuscules, chiffres, point ou tiret (2 à 40 caractères)"
+          required
+        />
+        <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (facultatif)" />
         <input
           className="input"
           inputMode="numeric"
@@ -87,78 +117,87 @@ export default function AdminAgences() {
         />
         <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Adresse / gare" required />
         <input className="input" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ville" />
-        <input
-          className="input"
-          type="text"
-          autoComplete="new-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Mot de passe (6 caractères min.)"
-          required
-          minLength={6}
-        />
         {err && <p className="text-sm text-rose-600">{err}</p>}
         {created && (
           <div className="rounded-xl bg-emerald-50 text-emerald-900 text-sm p-3 space-y-1">
-            <p className="font-bold">Agence {created.name} créée et activée.</p>
+            <p className="font-bold">{created.title}</p>
             <p>
-              Identifiant : <strong>{created.login}</strong>
+              Identifiant : <strong className="select-all">{created.login}</strong>
             </p>
             <p>
-              Mot de passe : <strong>{created.password}</strong>
+              Mot de passe temporaire : <strong className="select-all font-mono">{created.password}</strong>
             </p>
-            <p className="text-xs">Le propriétaire se connecte avec cet identifiant (pas un numéro de téléphone).</p>
+            <p className="text-xs">
+              Notez-le maintenant : il ne sera plus affiché. Le responsable se connecte sur la page Connexion avec
+              cet identifiant (pas un numéro de téléphone).
+            </p>
           </div>
         )}
-        <button className="btn-primary" disabled={busy}>
-          {busy ? "Création…" : "Créer l'agence"}
+        <button className="btn-primary" disabled={busy === "create"}>
+          {busy === "create" ? "Création…" : "Créer l'agence"}
         </button>
       </form>
 
       <section>
         <h3 className="font-bold mb-2">Agences</h3>
+        {loadErr && <p className="text-sm text-rose-600 mb-2">{loadErr}</p>}
+        {!loadErr && data.agencies.length === 0 && <p className="text-sm text-slate-500">Aucune agence.</p>}
         <div className="space-y-2">
-          {db.agencies.map((a) => (
-            <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border border-slate-100 rounded-xl p-3">
-              <div>
-                <div className="font-bold">{a.name}</div>
-                <div className="text-xs text-slate-500">
-                  {a.slug} · {a.city} · {a.status}
-                  {a.phone ? ` · ${a.phone}` : ""}
+          {data.agencies.map((a) => {
+            const owner = data.staff.find((s) => s.agencyId === a.id && s.role === "admin");
+            const team = data.staff.filter((s) => s.agencyId === a.id).length;
+            return (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border border-slate-100 rounded-xl p-3">
+                <div>
+                  <div className="font-bold">{a.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {a.slug} · {a.city} · {a.status}
+                    {a.phone ? ` · ${a.phone}` : ""} · {team} compte{team > 1 ? "s" : ""}
+                  </div>
+                  {owner && (
+                    <div className="text-xs text-slate-400">
+                      Responsable : {owner.name} (@{owner.login})
+                      {owner.mustChangePassword ? " · mot de passe temporaire" : ""}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {owner && (
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
+                      disabled={busy === owner.id}
+                      onClick={() => void resetOwner(owner.id, a.name)}
+                    >
+                      Nouveau mot de passe
+                    </button>
+                  )}
+                  {a.status !== "approved" && (
+                    <button
+                      type="button"
+                      className="btn-primary text-xs"
+                      disabled={busy === a.id}
+                      onClick={() => void changeStatus(a.id, "approved")}
+                    >
+                      Approuver
+                    </button>
+                  )}
+                  {a.status !== "suspended" && (
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs text-rose-700"
+                      disabled={busy === a.id}
+                      onClick={() => void changeStatus(a.id, "suspended")}
+                    >
+                      Suspendre
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="flex gap-2">
-                {a.status !== "approved" && (
-                  <button type="button" className="btn-primary text-xs" onClick={() => setAgencyStatus(a.id, "approved")}>
-                    Approuver
-                  </button>
-                )}
-                {a.status !== "suspended" && (
-                  <button type="button" className="btn-ghost text-xs text-rose-700" onClick={() => setAgencyStatus(a.id, "suspended")}>
-                    Suspendre
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
-
-      <p className="text-xs text-slate-400">
-        Comptes d’essai déjà présents : sahel, sahel.guichet, amal, tagant — mot de passe demo1234.
-      </p>
-      <button
-        type="button"
-        className="btn-ghost text-xs text-slate-500"
-        onClick={() => {
-          if (confirm("Réinitialiser seulement ce navigateur (les agences déjà enregistrées restent) ?")) {
-            resetAgencyDemo();
-            void hydrateAgencyCloud();
-          }
-        }}
-      >
-        Recharger les données partagées
-      </button>
     </div>
   );
 }

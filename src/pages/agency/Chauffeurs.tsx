@@ -13,11 +13,11 @@ export default function AgencyChauffeurs() {
   const [vehicleId, setVehicleId] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     try {
-      upsertDriver({ first, last, phone, photo: null, vehicleId: vehicleId || null, active: true });
+      await upsertDriver({ first, last, phone, photo: null, vehicleId: vehicleId || null, active: true });
       setOpen(false);
       setFirst("");
       setLast("");
@@ -46,9 +46,9 @@ export default function AgencyChauffeurs() {
             <button
               type="button"
               className="text-xs"
-              onClick={() => {
+              onClick={async () => {
                 try {
-                  upsertDriver({ ...d, active: !d.active });
+                  await upsertDriver({ ...d, active: !d.active });
                 } catch (e) {
                   alert(e instanceof Error ? e.message : t("common.error"));
                 }

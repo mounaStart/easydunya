@@ -14,11 +14,11 @@ export default function AgencyVehicules() {
   const [seats, setSeats] = useState(14);
   const [err, setErr] = useState<string | null>(null);
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     try {
-      upsertVehicle({ brand, model, year, plate, seats, available: true, active: true });
+      await upsertVehicle({ brand, model, year, plate, seats, available: true, active: true });
       setOpen(false);
       setPlate("");
     } catch (er) {
@@ -47,9 +47,9 @@ export default function AgencyVehicules() {
             <button
               type="button"
               className="text-xs font-semibold text-slate-500"
-              onClick={() => {
+              onClick={async () => {
                 try {
-                  upsertVehicle({ ...v, active: !v.active });
+                  await upsertVehicle({ ...v, active: !v.active });
                 } catch (e) {
                   alert(e instanceof Error ? e.message : t("common.error"));
                 }
