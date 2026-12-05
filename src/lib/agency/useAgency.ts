@@ -3,8 +3,8 @@ import {
   currentAgency,
   currentStaff,
   getAgencyDb,
-  getAgencySession,
   hydrateAgencyCloud,
+  isAgencyLoading,
   subscribeAgency,
 } from "./store";
 import { hasPerm } from "./rules";
@@ -16,7 +16,6 @@ export function useAgency() {
   useEffect(() => {
     void hydrateAgencyCloud();
   }, []);
-  const session = getAgencySession();
   const staff = currentStaff();
   const agency = currentAgency();
   const db = getAgencyDb();
@@ -36,5 +35,5 @@ export function useAgency() {
       staffAll: db.staff.filter((x) => x.agencyId === staff.agencyId),
     };
   }, [db, staff]);
-  return { session, staff, agency, db, can, ...scoped };
+  return { loading: isAgencyLoading(), staff, agency, db, can, ...scoped };
 }

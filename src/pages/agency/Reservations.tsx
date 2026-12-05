@@ -98,11 +98,11 @@ export default function AgencyReservations() {
               <button
                 type="button"
                 className="btn-ghost text-rose-700 text-sm"
-                onClick={() => {
+                onClick={async () => {
                   const rf = refundForCancel(agency, trip, b);
                   if (!confirm(t("agency.cancelBookingConfirm", { amount: formatPrice(rf.refund) }))) return;
                   try {
-                    cancelBooking(b.id, t("agency.cancelBooking"));
+                    await cancelBooking(b.id, t("agency.cancelBooking"));
                   } catch (e) {
                     alert(e instanceof Error ? e.message : t("common.error"));
                   }
