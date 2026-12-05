@@ -420,8 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .update({ must_change_password: false })
           .eq("id", session.user.id);
         await loadProfile(session.user);
-        await supabase.rpc("notify_user", {
-          p_user: session.user.id,
+        await supabase.rpc("notify_me", {
           p_title: "Mot de passe réinitialisé ✓",
           p_body: "Votre mot de passe a été modifié avec succès.",
           p_type: "password_reset_success",
