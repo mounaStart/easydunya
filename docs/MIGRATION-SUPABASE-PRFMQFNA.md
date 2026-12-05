@@ -61,7 +61,7 @@ Dans l’ordre, dans `supabase/migrations/` :
 1. **Authentication** → **Providers** → **Email** → **Activé**
 2. **Authentication** → **Users** → **Add user** :
    - Email : `20986280@phone.easydunya.app`
-   - Password : `REDACTED`
+   - Password : `<votre mot de passe>`
    - ✓ Auto Confirm User
 3. SQL Editor → exécuter `supabase/scripts/setup_mounastart_admin.sql`
 
@@ -142,7 +142,7 @@ join public.profiles p on p.id = u.id
 where u.email = '20986280@phone.easydunya.app';
 ```
 
-Puis tester : https://easydunya.netlify.app/login avec `20986280` / `REDACTED`
+Puis tester : https://easydunya.netlify.app/login avec `20986280` / `<votre mot de passe>`
 
 ---
 

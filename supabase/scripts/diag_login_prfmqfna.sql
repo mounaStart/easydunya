@@ -34,7 +34,7 @@ limit 20;
 --   • Si aucun user 20986280@phone.easydunya.app → Add user
 --   • Sinon → clic sur l'utilisateur → Reset password / Update user
 --       Email    : 20986280@phone.easydunya.app
---       Password : REDACTED  (ou votre choix)
+--       Password : <votre mot de passe>  (ou votre choix)
 --       ✓ Auto Confirm User
 -- Puis exécuter setup_mounastart_admin.sql
 -- =====================================================================

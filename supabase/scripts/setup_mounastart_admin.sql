@@ -5,7 +5,7 @@
 -- 1) Dashboard → Authentication → Sign In / Providers → Email → ACTIVER
 -- 2) Authentication → Users → Add user (UNIQUEMENT si le compte n'existe pas) :
 --      Email    : 20986280@phone.easydunya.app
---      Password : REDACTED  (ou le vôtre)
+--      Password : <votre mot de passe>  (ou le vôtre)
 --      ✓ Auto Confirm User
 --    → Si vous voyez déjà des utilisateurs dans Authentication, SAUTEZ cette étape.
 -- 3) Puis exécutez ce script dans SQL Editor-- =====================================================================
