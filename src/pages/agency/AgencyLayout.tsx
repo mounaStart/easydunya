@@ -1,15 +1,24 @@
+import { useState, type FormEvent } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
 import { hasPerm } from "../../lib/agency/rules";
-import { logoutAgency } from "../../lib/agency/store";
+import { changeAgencyPassword, logoutAgency } from "../../lib/agency/store";
+import PasswordInput from "../../components/PasswordInput";
 import { cn } from "../../lib/utils";
 
 export default function AgencyLayout() {
   const { t } = useTranslation();
-  const { staff, agency } = useAgency();
+  const { staff, agency, loading } = useAgency();
   const location = useLocation();
   const navigate = useNavigate();
+  if (loading && !staff) {
+    return (
+      <div className="page max-w-lg">
+        <div className="card p-6 text-center text-slate-500">{t("agency.loading")}</div>
+      </div>
+    );
+  }
   if (!staff || !agency) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
@@ -19,6 +28,9 @@ export default function AgencyLayout() {
         <div className="card p-6 text-center">{t("agency.inactive")}</div>
       </div>
     );
+  }
+  if (staff.mustChangePassword) {
+    return <ForcePasswordChange onLogout={() => void logoutAgency().then(() => navigate("/login", { replace: true, state: {} }))} />;
   }
 
   const allLinks: Array<{
@@ -78,17 +90,14 @@ export default function AgencyLayout() {
         <button
           type="button"
           className="btn-ghost text-sm text-rose-700"
-          onClick={() => {
-            logoutAgency();
+          onClick={async () => {
+            await logoutAgency();
             navigate("/login", { replace: true, state: {} });
           }}
         >
           {t("nav.logout")}
         </button>
       </div>
-      <p className="text-xs text-amber-800 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-3 py-2 mb-4">
-        {t("agency.demoBanner")}
-      </p>
       <nav className="hidden md:flex gap-1 overflow-x-auto mb-5 pb-1">
         {links.map((l) => (
           <NavLink
@@ -126,6 +135,61 @@ export default function AgencyLayout() {
           ))}
         </div>
       </nav>
+    </div>
+  );
+}
+
+function ForcePasswordChange({ onLogout }: { onLogout: () => void }) {
+  const { t } = useTranslation();
+  const [pwd, setPwd] = useState("");
+  const [pwd2, setPwd2] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (pwd !== pwd2) {
+      setErr(t("agency.pwd.mismatch"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await changeAgencyPassword(pwd);
+    } catch (er) {
+      setErr(er instanceof Error ? er.message : t("common.error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page max-w-md">
+      <form onSubmit={(e) => void submit(e)} className="card p-6 space-y-3">
+        <h1 className="h2">{t("agency.pwd.title")}</h1>
+        <p className="text-sm text-slate-500">{t("agency.pwd.lead")}</p>
+        <PasswordInput
+          value={pwd}
+          onChange={setPwd}
+          placeholder={t("agency.pwd.new")}
+          autoComplete="new-password"
+          required
+        />
+        <PasswordInput
+          value={pwd2}
+          onChange={setPwd2}
+          placeholder={t("agency.pwd.confirm")}
+          autoComplete="new-password"
+          required
+        />
+        {err && <p className="text-sm text-rose-600">{err}</p>}
+        <button className="btn-primary w-full" disabled={busy}>
+          {t("agency.pwd.save")}
+        </button>
+        <button type="button" className="btn-ghost w-full text-sm" onClick={onLogout}>
+          {t("nav.logout")}
+        </button>
+      </form>
     </div>
   );
 }

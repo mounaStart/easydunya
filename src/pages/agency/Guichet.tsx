@@ -7,7 +7,7 @@ import { cityLabel, localizeCityName } from "../../lib/agency/cities";
 import { useAgency } from "../../lib/agency/useAgency";
 import { FALLBACK_TRIP_CITIES } from "../../lib/agency/public";
 import { firstFreeSeats, freeOnLegs, freeSeatCount, hasAnyFreeSeat } from "../../lib/agency/rules";
-import { sellSeats } from "../../lib/agency/store";
+import { getAgencyDb, sellSeats } from "../../lib/agency/store";
 import { displayFromPrice, farePrice, lastStopIndex, legLabel, tripStops } from "../../lib/agency/trip";
 import type { AgencyPayMethod, AgencyPayStatus } from "../../lib/agency/types";
 import { formatPrice } from "../../lib/utils";
@@ -70,11 +70,14 @@ export default function AgencyGuichet() {
     setSeats((prev) => (prev.includes(n) ? prev.filter((x) => x !== n) : [...prev, n].sort((a, b) => a - b)));
   }
 
-  function sell() {
+  const [selling, setSelling] = useState(false);
+
+  async function sell() {
     setErr(null);
-    if (!trip) return;
+    if (!trip || selling) return;
+    setSelling(true);
     try {
-      const b = sellSeats({
+      const b = await sellSeats({
         tripId: trip.id,
         seatNos: seats,
         passenger: name,
@@ -87,7 +90,9 @@ export default function AgencyGuichet() {
       setDone(b.id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("common.error"));
-      setSeats(trip ? firstFreeSeats(db, trip, seats.length || 1, fromIdx, toIdx) : []);
+      setSeats(trip ? firstFreeSeats(getAgencyDb(), trip, seats.length || 1, fromIdx, toIdx) : []);
+    } finally {
+      setSelling(false);
     }
   }
 
@@ -220,7 +225,7 @@ export default function AgencyGuichet() {
             )}
             <p className="font-extrabold">{formatPrice(unit * seats.length)}</p>
             {err && <p className="text-sm text-rose-600">{err}</p>}
-            <button type="button" className="btn-primary w-full" disabled={name.trim().length < 2 || phone.length !== 8} onClick={sell}>
+            <button type="button" className="btn-primary w-full" disabled={selling || name.trim().length < 2 || phone.length !== 8} onClick={() => void sell()}>
               {t("agency.counter.validate")}
             </button>
           </div>

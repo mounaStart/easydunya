@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAgency } from "../../lib/agency/useAgency";
-import { resetAgencyDemo, saveAgencyProfile } from "../../lib/agency/store";
+import { saveAgencyProfile } from "../../lib/agency/store";
 
 export default function AgencyParametres() {
   const { t } = useTranslation();
@@ -9,6 +9,8 @@ export default function AgencyParametres() {
   const [cancelHours, setCancelHours] = useState(agency?.cancelHours ?? 6);
   const [cancelFee, setCancelFee] = useState(agency?.cancelFee ?? 10);
   const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   if (!agency) return null;
 
   return (
@@ -48,27 +50,25 @@ export default function AgencyParametres() {
         <button
           type="button"
           className="btn-primary"
-          onClick={() => {
-            saveAgencyProfile({ cancelHours, cancelFee });
-            setMsg(t("agency.settings.saved"));
+          disabled={saving}
+          onClick={async () => {
+            setMsg(null);
+            setErr(null);
+            setSaving(true);
+            try {
+              await saveAgencyProfile({ cancelHours, cancelFee });
+              setMsg(t("agency.settings.saved"));
+            } catch (e) {
+              setErr(e instanceof Error ? e.message : t("common.error"));
+            } finally {
+              setSaving(false);
+            }
           }}
         >
           {t("common.save")}
         </button>
         {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      </section>
-      <section className="card p-4">
-        <h2 className="h2 mb-2">{t("agency.settings.demo")}</h2>
-        <p className="text-sm text-slate-500 mb-2">{t("agency.settings.demoLead")}</p>
-        <button
-          type="button"
-          className="btn-ghost text-rose-700"
-          onClick={() => {
-            if (confirm(t("agency.settings.resetConfirm"))) resetAgencyDemo();
-          }}
-        >
-          {t("agency.settings.resetDemo")}
-        </button>
+        {err && <p className="text-sm text-rose-600">{err}</p>}
       </section>
     </div>
   );

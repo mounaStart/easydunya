@@ -28,10 +28,16 @@ export default function CheckBooking() {
     setAgencyHit(null);
     const raw = code.trim().toUpperCase();
     if (isAgencyCode(raw)) {
-      const hit = findAgencyBookingByCode(raw);
-      setBooking(undefined);
-      setAgencyHit(hit);
-      if (!hit) setBooking(null);
+      setLoading(true);
+      try {
+        const hit = await findAgencyBookingByCode(raw);
+        setBooking(hit ? undefined : null);
+        setAgencyHit(hit);
+      } catch {
+        setBooking(null);
+      } finally {
+        setLoading(false);
+      }
       return;
     }
     if (!isValidConfirmationCode(raw)) {
