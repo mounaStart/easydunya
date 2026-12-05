@@ -73,8 +73,12 @@ Deno.serve(async (req) => {
       p_ip: clientIp,
     });
     // 200 + { error } : supabase-js n'expose pas le corps des réponses non-2xx.
-    if (limitError?.code === "PT429" || limitError?.message?.startsWith("Trop d")) {
-      return json({ error: limitError.message, code: "rate_limited" });
+    if (limitError) {
+      if (limitError.code === "PT429" || limitError.message?.startsWith("Trop d")) {
+        return json({ error: limitError.message, code: "rate_limited" });
+      }
+      // Échec fermé : toute autre panne de la RPC ne doit pas ouvrir l'inscription.
+      return json({ error: "Inscription temporairement indisponible." }, 503);
     }
   }
 
