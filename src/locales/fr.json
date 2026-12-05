@@ -531,6 +531,7 @@
   },
   "agency": {
     "space": "Espace agence",
+    "demoBanner": "Démo : les données de l’Espace agence restent sur cet appareil uniquement (non synchronisées, non sécurisées côté serveur). Ne pas utiliser pour de vraies ventes.",
     "inactive": "Agence non active.",
     "owner": "Propriétaire",
     "employee": "Employé",

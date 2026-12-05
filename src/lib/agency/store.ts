@@ -1,4 +1,3 @@
-import { isSupabaseConfigured, supabase } from "../supabase";
 import { generateAgencyBookingCode } from "./codes";
 import { buildDemoDb } from "./demo";
 import {
@@ -31,7 +30,6 @@ import type {
 const KEY = "ed_agency_v2";
 const SESSION_KEY = "ed_agency_session";
 const OLD_KEY = "ed_agency_v1";
-const CLOUD_ID = "v2";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -58,61 +56,17 @@ function save(db: AgencyDB) {
 }
 
 let db: AgencyDB = typeof window === "undefined" ? buildDemoDb() : load();
-let cloudReady = false;
-let hydratePromise: Promise<void> | null = null;
-
-function isAgencyDb(value: unknown): value is AgencyDB {
-  if (!value || typeof value !== "object") return false;
-  const v = value as AgencyDB;
-  return Array.isArray(v.agencies) && Array.isArray(v.staff) && Array.isArray(v.trips) && Array.isArray(v.bookings);
-}
-
-async function pullCloud(): Promise<AgencyDB | null> {
-  if (!isSupabaseConfigured()) return null;
-  const { data, error } = await supabase.from("agency_kv").select("payload").eq("id", CLOUD_ID).maybeSingle();
-  if (error || !data?.payload) return null;
-  return isAgencyDb(data.payload) ? data.payload : null;
-}
-
-async function pushCloud(next: AgencyDB) {
-  if (!isSupabaseConfigured()) return;
-  const { error } = await supabase.from("agency_kv").upsert({
-    id: CLOUD_ID,
-    payload: next as unknown as Record<string, unknown>,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) console.warn("[agences] sync cloud impossible", error.message);
-}
-
+// Démo hors ligne : aucune synchronisation serveur. L'ancien partage via la
+// table agency_kv exposait à tout visiteur les comptes et mots de passe de
+// toutes les agences ; il reviendra avec de vrais comptes Supabase par agence.
 export function hydrateAgencyCloud(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  if (hydratePromise) return hydratePromise;
-  hydratePromise = (async () => {
-    try {
-      const remote = await pullCloud();
-      if (remote) {
-        db = remote;
-        save(db);
-        listeners.forEach((l) => l());
-      } else {
-        await pushCloud(db);
-      }
-    } catch (e) {
-      console.warn("[agences] hydrate", e);
-    } finally {
-      cloudReady = true;
-    }
-  })();
-  return hydratePromise;
+  return Promise.resolve();
 }
-
-if (typeof window !== "undefined") void hydrateAgencyCloud();
 
 function commit(next: AgencyDB) {
   db = next;
   save(db);
   listeners.forEach((l) => l());
-  if (cloudReady) void pushCloud(db);
 }
 
 export function subscribeAgency(fn: Listener): () => void {

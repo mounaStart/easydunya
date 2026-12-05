@@ -86,6 +86,9 @@ export default function AgencyLayout() {
           {t("nav.logout")}
         </button>
       </div>
+      <p className="text-xs text-amber-800 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-3 py-2 mb-4">
+        {t("agency.demoBanner")}
+      </p>
       <nav className="hidden md:flex gap-1 overflow-x-auto mb-5 pb-1">
         {links.map((l) => (
           <NavLink
