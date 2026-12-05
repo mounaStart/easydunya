@@ -35,17 +35,16 @@ export default function Login() {
 
     const login = phone.trim();
 
-    if (looksLikeAgencyIdent(login) || from.startsWith("/agence")) {
+    if (looksLikeAgencyIdent(login)) {
       const agency = await loginAgency(login, password);
       if (!agency.error && agency.staff) {
-        navigate(from.startsWith("/agence") ? from : postAgencyLoginPath(agency.staff), { replace: true });
+        const target = postAgencyLoginPath(agency.staff);
+        navigate(from.startsWith("/agence") && target === "/agence" ? from : target, { replace: true });
         return;
       }
-      if (looksLikeAgencyIdent(login)) {
-        setLoading(false);
-        setError(agency.error ?? t("auth.loginError"));
-        return;
-      }
+      setLoading(false);
+      setError(agency.error ?? t("auth.loginError"));
+      return;
     }
 
     const result = isEmailLogin(login)
@@ -53,16 +52,11 @@ export default function Login() {
       : await signInWithPhone(login, password);
 
     if (result.error) {
-      const agency = await loginAgency(login, password);
-      if (!agency.error && agency.staff) {
-        navigate(postAgencyLoginPath(agency.staff), { replace: true });
-        return;
-      }
       setLoading(false);
       setError(mapAuthError(result.error, result.code));
       return;
     }
-    logoutAgency();
+    void logoutAgency();
     navigate(postLoginPath(result.role, from), { replace: true });
   }
 

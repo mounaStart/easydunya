@@ -1,15 +1,11 @@
-import { generateAgencyBookingCode } from "./codes";
-import { buildDemoDb } from "./demo";
+import { supabase } from "../supabase";
 import {
-  firstFreeSeats,
-  freeSeatCount,
-  hasAnyFreeSeat,
-  hasPerm,
-  occupiedOnLegs,
-  refundForCancel,
-  sameDay,
-} from "./rules";
-import { farePrice, lastStopIndex } from "./trip";
+  AGENCY_LOGIN_RE,
+  agencyLoginToEmail,
+  agencySupabase,
+  functionErrorMessage,
+} from "./client";
+import { freeSeatCount, hasAnyFreeSeat, hasPerm, sameDay } from "./rules";
 import type {
   Agency,
   AgencyBooking,
@@ -27,45 +23,39 @@ import type {
   AgencyVehicle,
 } from "./types";
 
-const KEY = "ed_agency_v2";
-const SESSION_KEY = "ed_agency_session";
-const OLD_KEY = "ed_agency_v1";
-
 type Listener = () => void;
+type Row = Record<string, unknown>;
+
 const listeners = new Set<Listener>();
+const EMPTY_DB: AgencyDB = {
+  agencies: [],
+  points: [],
+  staff: [],
+  vehicles: [],
+  drivers: [],
+  trips: [],
+  bookings: [],
+};
 
-function uid(): string {
-  return crypto.randomUUID();
-}
+let db: AgencyDB = EMPTY_DB;
+let me: AgencyStaff | null = null;
+let sessionUserId: string | null = null;
+let loading = true;
+let inflight: Promise<void> | null = null;
+let lastFetch = 0;
+let realtimeStarted = false;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-function load(): AgencyDB {
+if (typeof window !== "undefined") {
   try {
-    localStorage.removeItem(OLD_KEY);
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as AgencyDB;
+    // Anciennes données de démo (comptes et mots de passe en clair).
+    for (const k of ["ed_agency_v1", "ed_agency_v2", "ed_agency_session"]) localStorage.removeItem(k);
   } catch {
-    /* ignore */
+    /* stockage indisponible */
   }
-  const demo = buildDemoDb();
-  save(demo);
-  return demo;
 }
 
-function save(db: AgencyDB) {
-  localStorage.setItem(KEY, JSON.stringify(db));
-}
-
-let db: AgencyDB = typeof window === "undefined" ? buildDemoDb() : load();
-// Démo hors ligne : aucune synchronisation serveur. L'ancien partage via la
-// table agency_kv exposait à tout visiteur les comptes et mots de passe de
-// toutes les agences ; il reviendra avec de vrais comptes Supabase par agence.
-export function hydrateAgencyCloud(): Promise<void> {
-  return Promise.resolve();
-}
-
-function commit(next: AgencyDB) {
-  db = next;
-  save(db);
+function notify() {
   listeners.forEach((l) => l());
 }
 
@@ -78,61 +68,307 @@ export function getAgencyDb(): AgencyDB {
   return db;
 }
 
-export function resetAgencyDemo() {
-  const demo = buildDemoDb();
-  db = demo;
-  save(db);
-  localStorage.removeItem(SESSION_KEY);
-  listeners.forEach((l) => l());
+/** Vrai tant que la première lecture serveur (session agence comprise) n'est pas terminée. */
+export function isAgencyLoading(): boolean {
+  return loading;
 }
 
-export interface AgencySession {
-  staffId: string;
-  agencyId: string;
+// ---------------------------------------------------------------------
+// Conversion lignes SQL → objets de l'application
+// ---------------------------------------------------------------------
+const str = (v: unknown, d = "") => (v == null ? d : String(v));
+const strOrNull = (v: unknown) => (v == null || v === "" ? null : String(v));
+const num = (v: unknown, d = 0) => (v == null ? d : Number(v));
+
+function mapAgency(r: Row): Agency {
+  return {
+    id: str(r.id),
+    name: str(r.name),
+    slug: str(r.slug),
+    contact: strOrNull(r.contact),
+    address: str(r.address),
+    city: str(r.city, "Nouakchott"),
+    phone: strOrNull(r.phone),
+    whatsapp: strOrNull(r.whatsapp),
+    email: strOrNull(r.email),
+    logo: strOrNull(r.logo),
+    cancelHours: num(r.cancel_hours, 3),
+    cancelFee: num(r.cancel_fee, 20),
+    twoFA: Boolean(r.two_fa),
+    status: (str(r.status, "approved") as Agency["status"]),
+    createdAt: str(r.created_at),
+  };
 }
 
-export function getAgencySession(): AgencySession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as AgencySession) : null;
-  } catch {
-    return null;
+function mapStaff(r: Row): AgencyStaff {
+  return {
+    id: str(r.id),
+    agencyId: str(r.agency_id),
+    login: str(r.login),
+    email: str(r.email),
+    name: str(r.name),
+    role: str(r.role, "agent") as AgencyStaffRole,
+    pointId: str(r.point_id, "principal"),
+    perms: (Array.isArray(r.perms) ? r.perms : []) as AgencyPerm[],
+    active: r.active !== false,
+    mustChangePassword: Boolean(r.must_change_password),
+    lastLogin: strOrNull(r.last_login),
+  };
+}
+
+function mapPoint(r: Row): AgencyPoint {
+  return {
+    id: str(r.id),
+    agencyId: str(r.agency_id),
+    name: str(r.name),
+    address: str(r.address),
+    phone: strOrNull(r.phone),
+    active: r.active !== false,
+  };
+}
+
+function mapVehicle(r: Row): AgencyVehicle {
+  return {
+    id: str(r.id),
+    agencyId: str(r.agency_id),
+    brand: str(r.brand),
+    model: str(r.model),
+    plate: str(r.plate),
+    seats: num(r.seats, 1),
+    year: num(r.year, 0),
+    available: r.available !== false,
+    active: r.active !== false,
+  };
+}
+
+function mapDriver(r: Row): AgencyDriver {
+  return {
+    id: str(r.id),
+    agencyId: str(r.agency_id),
+    first: str(r.first),
+    last: str(r.last),
+    phone: str(r.phone),
+    photo: strOrNull(r.photo),
+    vehicleId: strOrNull(r.vehicle_id),
+    active: r.active !== false,
+  };
+}
+
+function mapTrip(r: Row): AgencyTrip {
+  return {
+    id: str(r.id),
+    agencyId: str(r.agency_id),
+    fromCityId: str(r.from_city_id),
+    toCityId: str(r.to_city_id),
+    fromName: str(r.from_name),
+    toName: str(r.to_name),
+    departAt: str(r.depart_at),
+    price: num(r.price),
+    vehicleId: str(r.vehicle_id),
+    driverId: strOrNull(r.driver_id),
+    seats: num(r.seats, 1),
+    meeting: str(r.meeting),
+    notes: strOrNull(r.notes),
+    status: str(r.status, "publie") as AgencyTrip["status"],
+    stops: Array.isArray(r.stops) ? (r.stops as AgencyStop[]) : null,
+    fares: r.fares && typeof r.fares === "object" ? (r.fares as Record<string, number>) : null,
+  };
+}
+
+function mapBooking(r: Row): AgencyBooking {
+  return {
+    id: str(r.id),
+    code: str(r.code),
+    agencyId: str(r.agency_id),
+    tripId: str(r.trip_id),
+    fromIdx: num(r.from_idx),
+    toIdx: num(r.to_idx, 1),
+    passenger: str(r.passenger),
+    phone: str(r.phone),
+    seats: num(r.seats, 1),
+    seatNos: (Array.isArray(r.seat_nos) ? r.seat_nos : []).map(Number),
+    total: num(r.total),
+    channel: str(r.channel, "guichet") as AgencyChannel,
+    pointId: str(r.point_id, "principal"),
+    agentId: strOrNull(r.agent_id),
+    status: str(r.status, "attente") as AgencyBooking["status"],
+    pay: str(r.pay, "a_payer") as AgencyPayStatus,
+    payMethod: strOrNull(r.pay_method) as AgencyPayMethod | null,
+    createdAt: str(r.created_at),
+    boarded: Boolean(r.boarded),
+    boardedAt: strOrNull(r.boarded_at),
+    refund: r.refund == null ? null : Number(r.refund),
+    cancelReason: strOrNull(r.cancel_reason),
+    cancelledAt: strOrNull(r.cancelled_at),
+  };
+}
+
+/** Occupation publique (sans nom ni téléphone) : suffit pour le plan des places. */
+function mapPublicSeats(r: Row, i: number, trips: AgencyTrip[]): AgencyBooking {
+  const tripId = str(r.trip_id);
+  const seatNos = (Array.isArray(r.seat_nos) ? r.seat_nos : []).map(Number);
+  return {
+    ...mapBooking({}),
+    id: `pub-${i}`,
+    agencyId: trips.find((t) => t.id === tripId)?.agencyId ?? "",
+    tripId,
+    fromIdx: num(r.from_idx),
+    toIdx: num(r.to_idx, 1),
+    seats: seatNos.length,
+    seatNos,
+    channel: str(r.channel, "app") as AgencyChannel,
+    status: str(r.status, "confirmee") as AgencyBooking["status"],
+  };
+}
+
+function rpcError(error: { message?: string } | null, fallback: string): Error {
+  const msg = error?.message?.trim();
+  return new Error(msg && !/^(fetch|Failed|JWT|permission denied)/i.test(msg) ? msg : fallback);
+}
+
+// ---------------------------------------------------------------------
+// Lecture serveur
+// ---------------------------------------------------------------------
+async function fetchAll(): Promise<void> {
+  const c = agencySupabase;
+  const { data: sess } = await c.auth.getSession();
+  sessionUserId = sess.session?.user.id ?? null;
+
+  let staffRow: AgencyStaff | null = null;
+  if (sessionUserId) {
+    const { data } = await c.from("agency_staff").select("*").eq("id", sessionUserId).maybeSingle();
+    staffRow = data ? mapStaff(data as Row) : null;
   }
+
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const tripsQuery = c.from("agency_trips").select("*").order("depart_at", { ascending: true });
+  const [ag, tr, pv, ps] = await Promise.all([
+    c.from("agencies").select("*"),
+    staffRow
+      ? tripsQuery.or(`depart_at.gte.${since},agency_id.eq.${staffRow.agencyId}`)
+      : tripsQuery.gte("depart_at", since),
+    c.rpc("agency_public_vehicles"),
+    c.rpc("agency_public_seats"),
+  ]);
+
+  const agencies = ((ag.data ?? []) as Row[]).map(mapAgency);
+  const trips = ((tr.data ?? []) as Row[]).map(mapTrip);
+  let vehicles = ((pv.data ?? []) as Row[]).map((r) => mapVehicle({ ...r, available: true, active: true }));
+  let bookings = ((ps.data ?? []) as Row[]).map((r, i) => mapPublicSeats(r, i, trips));
+  let points: AgencyPoint[] = [];
+  let drivers: AgencyDriver[] = [];
+  let staff: AgencyStaff[] = [];
+
+  const myAgency = staffRow ? agencies.find((a) => a.id === staffRow!.agencyId) : null;
+  const scoped = Boolean(staffRow?.active && myAgency?.status === "approved");
+  if (staffRow && scoped) {
+    const aid = staffRow.agencyId;
+    const [st, pt, vh, dr, bk] = await Promise.all([
+      c.from("agency_staff").select("*").eq("agency_id", aid).order("created_at"),
+      c.from("agency_points").select("*").eq("agency_id", aid),
+      c.from("agency_vehicles").select("*").eq("agency_id", aid),
+      c.from("agency_drivers").select("*").eq("agency_id", aid),
+      c.from("agency_bookings").select("*").eq("agency_id", aid).order("created_at", { ascending: false }),
+    ]);
+    staff = ((st.data ?? []) as Row[]).map(mapStaff);
+    points = ((pt.data ?? []) as Row[]).map(mapPoint);
+    const own = ((vh.data ?? []) as Row[]).map(mapVehicle);
+    vehicles = [...vehicles.filter((v) => v.agencyId !== aid), ...own];
+    drivers = ((dr.data ?? []) as Row[]).map(mapDriver);
+    bookings = [
+      ...bookings.filter((b) => b.agencyId !== aid),
+      ...((bk.data ?? []) as Row[]).map(mapBooking),
+    ];
+  }
+
+  me = staffRow;
+  db = { agencies, points, staff: staff.length ? staff : staffRow ? [staffRow] : [], vehicles, drivers, trips, bookings };
 }
 
-export function setAgencySession(s: AgencySession | null) {
-  if (!s) localStorage.removeItem(SESSION_KEY);
-  else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-  listeners.forEach((l) => l());
-}
-
-export async function loginAgency(login: string, password: string): Promise<{ error?: string; staff?: AgencyStaff }> {
-  await hydrateAgencyCloud();
-  const id = login.trim().toLowerCase();
-  const staff = db.staff.find(
-    (s) =>
-      (s.login === id || s.email.toLowerCase() === id) && s.password === password
-  );
-  if (!staff) return { error: "Identifiants incorrects." };
-  if (!staff.active) return { error: "Compte désactivé. Contactez l'administrateur de l'agence." };
-  const agency = db.agencies.find((a) => a.id === staff.agencyId);
-  if (!agency || agency.status === "suspended") {
-    return { error: "Agence suspendue. Contactez Easy Dunya." };
-  }
-  if (agency.status === "pending") {
-    return { error: "Agence en attente de validation Easy Dunya." };
-  }
-  commit({
-    ...db,
-    staff: db.staff.map((s) =>
-      s.id === staff.id ? { ...s, lastLogin: new Date().toISOString() } : s
-    ),
+function startRealtime() {
+  if (realtimeStarted || typeof window === "undefined") return;
+  realtimeStarted = true;
+  const schedule = () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => void refreshAgency(true), 600);
+  };
+  agencySupabase
+    .channel("agency-sync")
+    .on("postgres_changes", { event: "*", schema: "public", table: "agency_trips" }, schedule)
+    .on("postgres_changes", { event: "*", schema: "public", table: "agency_bookings" }, schedule)
+    .on("postgres_changes", { event: "*", schema: "public", table: "agencies" }, schedule)
+    .subscribe();
+  agencySupabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") schedule();
   });
-  setAgencySession({ staffId: staff.id, agencyId: staff.agencyId });
-  return { staff };
+  window.addEventListener("focus", () => {
+    if (Date.now() - lastFetch > 30_000) void refreshAgency(true);
+  });
+}
+
+/** Relit les données agence depuis Supabase (dédoublonné, 15 s de cache sauf `force`). */
+export function refreshAgency(force = false): Promise<void> {
+  startRealtime();
+  if (inflight) return inflight;
+  if (!force && lastFetch && Date.now() - lastFetch < 15_000) return Promise.resolve();
+  inflight = fetchAll()
+    .catch(() => {
+      /* hors ligne ou migration absente : on garde les données précédentes */
+    })
+    .finally(() => {
+      inflight = null;
+      lastFetch = Date.now();
+      loading = false;
+      notify();
+    });
+  return inflight;
+}
+
+export function hydrateAgencyCloud(): Promise<void> {
+  return refreshAgency(false);
+}
+
+// ---------------------------------------------------------------------
+// Session employé
+// ---------------------------------------------------------------------
+export async function loginAgency(
+  login: string,
+  password: string
+): Promise<{ error?: string; staff?: AgencyStaff }> {
+  const id = login.trim().toLowerCase();
+  if (!AGENCY_LOGIN_RE.test(id)) return { error: "Identifiants incorrects." };
+  const { data, error } = await agencySupabase.auth.signInWithPassword({
+    email: agencyLoginToEmail(id),
+    password,
+  });
+  if (error || !data.user) {
+    if (/banned/i.test(error?.message ?? "")) {
+      return { error: "Compte désactivé. Contactez l'administrateur de l'agence." };
+    }
+    return { error: "Identifiants incorrects." };
+  }
+  const { data: row } = await agencySupabase
+    .from("agency_staff")
+    .select("*, agencies(status)")
+    .eq("id", data.user.id)
+    .maybeSingle();
+  const agencyStatus = ((row as Row | null)?.agencies as { status?: string } | null)?.status;
+  let refusal: string | null = null;
+  if (!row) refusal = "Identifiants incorrects.";
+  else if (!(row as Row).active) refusal = "Compte désactivé. Contactez l'administrateur de l'agence.";
+  else if (agencyStatus === "pending") refusal = "Agence en attente de validation Easy Dunya.";
+  else if (agencyStatus !== "approved") refusal = "Agence suspendue. Contactez Easy Dunya.";
+  if (refusal) {
+    await agencySupabase.auth.signOut();
+    return { error: refusal };
+  }
+  await agencySupabase.rpc("agency_touch_login");
+  await refreshAgency(true);
+  return { staff: me ?? mapStaff(row as Row) };
 }
 
 export function postAgencyLoginPath(staff: AgencyStaff): string {
+  if (staff.mustChangePassword) return "/agence";
   if (staff.role === "admin") return "/agence";
   if (hasPerm(staff, "vendre")) return "/agence/guichet";
   if (hasPerm(staff, "reservations")) return "/agence/reservations";
@@ -140,31 +376,45 @@ export function postAgencyLoginPath(staff: AgencyStaff): string {
   return "/agence";
 }
 
-export function logoutAgency() {
-  setAgencySession(null);
+export async function logoutAgency(): Promise<void> {
+  me = null;
+  sessionUserId = null;
+  db = { ...db, staff: [], points: [], drivers: [], bookings: db.bookings.filter((b) => b.id.startsWith("pub-")) };
+  notify();
+  await agencySupabase.auth.signOut();
+  await refreshAgency(true);
+}
+
+export async function changeAgencyPassword(newPassword: string): Promise<void> {
+  if (newPassword.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
+  const { error } = await agencySupabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    if (/different|same/i.test(error.message)) throw new Error("Choisissez un mot de passe différent de l'actuel.");
+    throw new Error("Impossible de changer le mot de passe.");
+  }
+  await agencySupabase.rpc("agency_password_changed");
+  await refreshAgency(true);
 }
 
 export function currentStaff(): AgencyStaff | null {
-  const s = getAgencySession();
-  if (!s) return null;
-  return db.staff.find((x) => x.id === s.staffId && x.active) ?? null;
+  return me && me.active ? me : null;
 }
 
 export function currentAgency(): Agency | null {
-  const s = getAgencySession();
-  if (!s) return null;
-  return db.agencies.find((a) => a.id === s.agencyId) ?? null;
+  if (!me) return null;
+  return db.agencies.find((a) => a.id === me!.agencyId) ?? null;
 }
 
 function scopedStaff(): AgencyStaff {
   const s = currentStaff();
-  if (!s) throw new Error("Non connecté");
+  if (!s) throw new Error("Session agence expirée. Reconnectez-vous.");
   return s;
 }
 
-function assertPerm(perm: AgencyPerm) {
+function assertAdmin(): AgencyStaff {
   const s = scopedStaff();
-  if (!hasPerm(s, perm)) throw new Error("Autorisation insuffisante.");
+  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
+  return s;
 }
 
 export function publishedTripsForSearch() {
@@ -172,8 +422,29 @@ export function publishedTripsForSearch() {
     (t) =>
       t.status === "publie" &&
       new Date(t.departAt).getTime() > Date.now() &&
+      db.agencies.find((a) => a.id === t.agencyId)?.status === "approved" &&
       hasAnyFreeSeat(db, t)
   );
+}
+
+// ---------------------------------------------------------------------
+// Admin Easy Dunya (session principale)
+// ---------------------------------------------------------------------
+export interface PlatformAgencyData {
+  agencies: Agency[];
+  staff: AgencyStaff[];
+}
+
+export async function loadPlatformAgencies(): Promise<PlatformAgencyData> {
+  const [ag, st] = await Promise.all([
+    supabase.from("agencies").select("*").order("created_at", { ascending: false }),
+    supabase.from("agency_staff").select("*").order("created_at"),
+  ]);
+  if (ag.error) throw rpcError(ag.error, "Impossible de charger les agences.");
+  return {
+    agencies: ((ag.data ?? []) as Row[]).map(mapAgency),
+    staff: ((st.data ?? []) as Row[]).map(mapStaff),
+  };
 }
 
 export async function createAgencyByEasyDunya(args: {
@@ -183,283 +454,206 @@ export async function createAgencyByEasyDunya(args: {
   email: string;
   login: string;
   adminName: string;
-  password: string;
   phone?: string;
-}): Promise<{ error?: string; agency?: Agency; login?: string }> {
-  await hydrateAgencyCloud();
-  const slug = args.login.trim().toLowerCase().replace(/\s+/g, "");
-  if (slug.length < 2) return { error: "Identifiant trop court." };
-  if (args.password.trim().length < 6) return { error: "Mot de passe trop court (6 caractères min.)." };
-  if (db.staff.some((s) => s.login === slug || s.email.toLowerCase() === args.email.toLowerCase())) {
-    return { error: "Identifiant ou e-mail déjà utilisé." };
+}): Promise<{ error?: string; login?: string; password?: string }> {
+  const { data, error } = await supabase.functions.invoke("admin-create-agency", { body: args });
+  if (error) return { error: await functionErrorMessage(error, "Impossible de créer l'agence.") };
+  const res = data as { error?: string; login?: string; password?: string };
+  if (res?.error) return { error: res.error };
+  return { login: res.login, password: res.password };
+}
+
+export async function setAgencyStatus(id: string, status: Agency["status"]): Promise<void> {
+  const { error } = await supabase.from("agencies").update({ status }).eq("id", id);
+  if (error) throw rpcError(error, "Impossible de modifier le statut.");
+}
+
+export async function resetStaffPasswordByEasyDunya(staffId: string): Promise<{ login: string; password: string }> {
+  const { data, error } = await supabase.functions.invoke("agency-staff", {
+    body: { action: "reset_password", id: staffId },
+  });
+  if (error) throw new Error(await functionErrorMessage(error, "Impossible de réinitialiser le mot de passe."));
+  return data as { login: string; password: string };
+}
+
+// ---------------------------------------------------------------------
+// Responsable d'agence
+// ---------------------------------------------------------------------
+export async function saveAgencyProfile(patch: Partial<Agency>): Promise<void> {
+  const s = assertAdmin();
+  const row: Row = {};
+  if (patch.name !== undefined) row.name = patch.name;
+  if (patch.contact !== undefined) row.contact = patch.contact;
+  if (patch.address !== undefined) row.address = patch.address;
+  if (patch.city !== undefined) row.city = patch.city;
+  if (patch.phone !== undefined) row.phone = patch.phone;
+  if (patch.whatsapp !== undefined) row.whatsapp = patch.whatsapp;
+  if (patch.email !== undefined) row.email = patch.email;
+  if (patch.logo !== undefined) row.logo = patch.logo;
+  if (patch.cancelHours !== undefined) row.cancel_hours = patch.cancelHours;
+  if (patch.cancelFee !== undefined) row.cancel_fee = patch.cancelFee;
+  if (patch.twoFA !== undefined) row.two_fa = patch.twoFA;
+  const { error } = await agencySupabase.from("agencies").update(row).eq("id", s.agencyId);
+  if (error) throw rpcError(error, "Enregistrement impossible.");
+  await refreshAgency(true);
+}
+
+export async function upsertVehicle(
+  v: Omit<AgencyVehicle, "id" | "agencyId"> & { id?: string }
+): Promise<void> {
+  const s = assertAdmin();
+  const id = v.id ?? null;
+  const future = db.trips.filter(
+    (t) => id && t.vehicleId === id && t.status === "publie" && new Date(t.departAt).getTime() > Date.now()
+  );
+  if (future.length && (!v.active || !v.available)) {
+    throw new Error("Impossible : véhicule affecté à un départ à venir.");
   }
-  const phone = (args.phone ?? "").replace(/\D/g, "").slice(0, 8) || null;
-  const agency: Agency = {
-    id: uid(),
-    name: args.name.trim(),
-    slug,
-    contact: args.adminName.trim(),
-    address: args.address.trim(),
-    city: args.city.trim() || "Nouakchott",
-    phone,
-    whatsapp: phone,
-    email: args.email.trim().toLowerCase(),
-    logo: null,
-    cancelHours: 3,
-    cancelFee: 20,
-    twoFA: false,
-    status: "approved",
-    createdAt: new Date().toISOString(),
-  };
-  const admin: AgencyStaff = {
-    id: uid(),
-    agencyId: agency.id,
-    login: slug,
-    email: agency.email!,
-    password: args.password,
-    name: args.adminName.trim(),
-    role: "admin",
-    pointId: "principal",
-    perms: ["vendre", "reservations", "annuler", "embarquement", "rapports"],
-    active: true,
-    lastLogin: null,
-  };
-  commit({
-    ...db,
-    agencies: [...db.agencies, agency],
-    staff: [...db.staff, admin],
-  });
-  return { agency, login: slug };
-}
-
-export function setAgencyStatus(id: string, status: Agency["status"]) {
-  commit({
-    ...db,
-    agencies: db.agencies.map((a) => (a.id === id ? { ...a, status } : a)),
-  });
-}
-
-export function saveAgencyProfile(patch: Partial<Agency>) {
-  const a = currentAgency();
-  if (!a || currentStaff()?.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  commit({
-    ...db,
-    agencies: db.agencies.map((x) => (x.id === a.id ? { ...x, ...patch } : x)),
-  });
-}
-
-export function upsertVehicle(v: Omit<AgencyVehicle, "id" | "agencyId"> & { id?: string }) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  const existing = v.id ? db.vehicles.find((x) => x.id === v.id) : null;
-  const row: AgencyVehicle = {
-    id: existing?.id ?? uid(),
-    agencyId: s.agencyId,
+  const occupied = future.reduce((m, t) => Math.max(m, t.seats - freeSeatCount(db, t)), 0);
+  if (v.seats < occupied) throw new Error("Places inférieures aux sièges déjà réservés.");
+  const row = {
+    agency_id: s.agencyId,
     brand: v.brand,
     model: v.model,
     plate: v.plate,
     seats: v.seats,
-    year: v.year,
+    year: v.year || null,
     available: v.available,
     active: v.active,
   };
-  const future = db.trips.filter(
-    (t) =>
-      t.vehicleId === row.id &&
-      t.status === "publie" &&
-      new Date(t.departAt).getTime() > Date.now()
-  );
-  if (future.length && (!row.active || !row.available)) {
-    throw new Error("Impossible : véhicule affecté à un départ à venir.");
-  }
-  const occupied = future.reduce((m, t) => Math.max(m, t.seats - freeSeatCount(db, t)), 0);
-  if (row.seats < occupied) throw new Error("Places inférieures aux sièges déjà réservés.");
-  commit({
-    ...db,
-    vehicles: existing
-      ? db.vehicles.map((x) => (x.id === row.id ? row : x))
-      : [...db.vehicles, row],
-  });
-  return row;
+  const { error } = id
+    ? await agencySupabase.from("agency_vehicles").update(row).eq("id", id)
+    : await agencySupabase.from("agency_vehicles").insert(row);
+  if (error) throw rpcError(error, "Enregistrement du véhicule impossible.");
+  await refreshAgency(true);
 }
 
-export function upsertDriver(d: Omit<AgencyDriver, "id" | "agencyId"> & { id?: string }) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  const existing = d.id ? db.drivers.find((x) => x.id === d.id) : null;
-  const row: AgencyDriver = {
-    id: existing?.id ?? uid(),
-    agencyId: s.agencyId,
+export async function upsertDriver(
+  d: Omit<AgencyDriver, "id" | "agencyId"> & { id?: string }
+): Promise<void> {
+  const s = assertAdmin();
+  const id = d.id ?? null;
+  const future = db.trips.some(
+    (t) => id && t.driverId === id && t.status === "publie" && new Date(t.departAt).getTime() > Date.now()
+  );
+  if (future && !d.active) throw new Error("Impossible : chauffeur affecté à un départ à venir.");
+  const row = {
+    agency_id: s.agencyId,
     first: d.first,
     last: d.last,
     phone: d.phone,
     photo: d.photo,
-    vehicleId: d.vehicleId,
+    vehicle_id: d.vehicleId,
     active: d.active,
   };
-  const future = db.trips.some(
-    (t) =>
-      t.driverId === row.id &&
-      t.status === "publie" &&
-      new Date(t.departAt).getTime() > Date.now()
-  );
-  if (future && !row.active) throw new Error("Impossible : chauffeur affecté à un départ à venir.");
-  commit({
-    ...db,
-    drivers: existing
-      ? db.drivers.map((x) => (x.id === row.id ? row : x))
-      : [...db.drivers, row],
-  });
-  return row;
+  const { error } = id
+    ? await agencySupabase.from("agency_drivers").update(row).eq("id", id)
+    : await agencySupabase.from("agency_drivers").insert(row);
+  if (error) throw rpcError(error, "Enregistrement du chauffeur impossible.");
+  await refreshAgency(true);
 }
 
-export function upsertPoint(p: Omit<AgencyPoint, "id" | "agencyId"> & { id?: string }) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  const existing = p.id ? db.points.find((x) => x.id === p.id) : null;
-  const row: AgencyPoint = {
-    id: existing?.id ?? uid(),
-    agencyId: s.agencyId,
-    name: p.name,
-    address: p.address,
-    phone: p.phone,
-    active: p.active,
-  };
-  commit({
-    ...db,
-    points: existing ? db.points.map((x) => (x.id === row.id ? row : x)) : [...db.points, row],
-  });
-  return row;
+export async function upsertPoint(
+  p: Omit<AgencyPoint, "id" | "agencyId"> & { id?: string }
+): Promise<void> {
+  const s = assertAdmin();
+  const row = { agency_id: s.agencyId, name: p.name, address: p.address, phone: p.phone, active: p.active };
+  const { error } = p.id
+    ? await agencySupabase.from("agency_points").update(row).eq("id", p.id)
+    : await agencySupabase.from("agency_points").insert(row);
+  if (error) throw rpcError(error, "Enregistrement impossible.");
+  await refreshAgency(true);
 }
 
-export function upsertStaff(args: {
+/**
+ * Crée ou modifie un employé. À la création, renvoie le mot de passe
+ * temporaire généré par le serveur (à remettre à l'employé).
+ */
+export async function upsertStaff(args: {
   id?: string;
   name: string;
   login: string;
   email: string;
-  password?: string;
   role: AgencyStaffRole;
-  pointId: string;
   perms: AgencyPerm[];
   active: boolean;
-}) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  const login = args.login.trim().toLowerCase();
-  if (db.staff.some((x) => x.login === login && x.id !== args.id)) {
-    throw new Error("Identifiant déjà utilisé.");
-  }
-  const existing = args.id ? db.staff.find((x) => x.id === args.id) : null;
-  const row: AgencyStaff = {
-    id: existing?.id ?? uid(),
-    agencyId: s.agencyId,
-    login,
-    email: args.email.trim().toLowerCase(),
-    password: args.password?.trim() || existing?.password || "demo1234",
-    name: args.name.trim(),
-    role: args.role,
-    pointId: "principal",
-    perms: args.role === "admin" ? ["vendre", "reservations", "annuler", "embarquement", "rapports"] : args.perms,
-    active: args.active,
-    lastLogin: existing?.lastLogin ?? null,
-  };
-  commit({
-    ...db,
-    staff: existing ? db.staff.map((x) => (x.id === row.id ? row : x)) : [...db.staff, row],
-  });
-  return row;
+}): Promise<{ login?: string; password?: string }> {
+  assertAdmin();
+  const body = args.id
+    ? { action: "update", id: args.id, name: args.name, email: args.email, role: args.role, perms: args.perms, active: args.active }
+    : { action: "create", name: args.name, login: args.login.trim().toLowerCase(), email: args.email, role: args.role, perms: args.perms, active: args.active };
+  const { data, error } = await agencySupabase.functions.invoke("agency-staff", { body });
+  if (error) throw new Error(await functionErrorMessage(error, "Enregistrement de l'employé impossible."));
+  await refreshAgency(true);
+  const res = (data ?? {}) as { login?: string; password?: string };
+  return { login: res.login, password: res.password };
 }
 
-export function publishTrip(args: Omit<AgencyTrip, "id" | "agencyId" | "status"> & { id?: string }) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
+export async function resetStaffPassword(staffId: string): Promise<{ login: string; password: string }> {
+  assertAdmin();
+  const { data, error } = await agencySupabase.functions.invoke("agency-staff", {
+    body: { action: "reset_password", id: staffId },
+  });
+  if (error) throw new Error(await functionErrorMessage(error, "Impossible de réinitialiser le mot de passe."));
+  await refreshAgency(true);
+  return data as { login: string; password: string };
+}
+
+export async function publishTrip(
+  args: Omit<AgencyTrip, "id" | "agencyId" | "status"> & { id?: string }
+): Promise<void> {
+  const s = assertAdmin();
   const vehicle = db.vehicles.find((v) => v.id === args.vehicleId && v.agencyId === s.agencyId);
   if (!vehicle || !vehicle.active || !vehicle.available) throw new Error("Véhicule indisponible.");
   if (args.seats < 1 || args.seats > vehicle.seats) throw new Error("Nombre de places invalide.");
   if (new Date(args.departAt).getTime() < Date.now()) throw new Error("Date/heure dans le passé.");
-  const day = args.departAt.slice(0, 10);
-  const clashV = db.trips.some(
-    (t) =>
-      t.vehicleId === args.vehicleId &&
-      t.id !== args.id &&
-      t.status === "publie" &&
-      sameDay(t.departAt, args.departAt)
-  );
-  if (clashV) throw new Error("Ce véhicule a déjà un départ ce jour-là.");
-  if (args.driverId) {
-    const clashD = db.trips.some(
-      (t) =>
-        t.driverId === args.driverId &&
-        t.id !== args.id &&
-        t.status === "publie" &&
-        t.departAt.slice(0, 10) === day
-    );
-    if (clashD) throw new Error("Ce chauffeur a déjà un départ ce jour-là.");
+  const sameAgency = db.trips.filter((t) => t.agencyId === s.agencyId && t.id !== args.id && t.status === "publie");
+  if (sameAgency.some((t) => t.vehicleId === args.vehicleId && sameDay(t.departAt, args.departAt))) {
+    throw new Error("Ce véhicule a déjà un départ ce jour-là.");
+  }
+  if (args.driverId && sameAgency.some((t) => t.driverId === args.driverId && sameDay(t.departAt, args.departAt))) {
+    throw new Error("Ce chauffeur a déjà un départ ce jour-là.");
   }
   if (args.fromCityId === args.toCityId) throw new Error("Ville d'arrivée identique au départ.");
   const existing = args.id ? db.trips.find((t) => t.id === args.id) : null;
-  if (existing) {
-    const occ = existing.seats - freeSeatCount(db, existing);
-    if (args.seats < occ) throw new Error("Places inférieures aux sièges déjà occupés.");
-    if (existing.stops && db.bookings.some((b) => b.tripId === existing.id && b.status !== "annulee")) {
-      /* villes verrouillées : on garde les arrêts existants si des réservations existent */
-    }
+  if (existing && args.seats < existing.seats - freeSeatCount(db, existing)) {
+    throw new Error("Places inférieures aux sièges déjà occupés.");
   }
-  const stops: AgencyStop[] | null =
-    args.stops && args.stops.length >= 3 ? args.stops : null;
-  const fares = stops ? args.fares : null;
-  const row: AgencyTrip = {
-    id: existing?.id ?? `agtr-${uid().slice(0, 8)}`,
-    agencyId: s.agencyId,
-    fromCityId: args.fromCityId,
-    toCityId: args.toCityId,
-    fromName: args.fromName,
-    toName: args.toName,
-    departAt: args.departAt,
+  const stops = args.stops && args.stops.length >= 3 ? args.stops : null;
+  const row = {
+    agency_id: s.agencyId,
+    from_city_id: args.fromCityId,
+    to_city_id: args.toCityId,
+    from_name: args.fromName,
+    to_name: args.toName,
+    depart_at: new Date(args.departAt).toISOString(),
     price: args.price,
-    vehicleId: args.vehicleId,
-    driverId: args.driverId,
+    vehicle_id: args.vehicleId,
+    driver_id: args.driverId,
     seats: args.seats,
     meeting: args.meeting,
     notes: args.notes,
-    status: "publie",
     stops,
-    fares,
+    fares: stops ? args.fares : null,
   };
-  commit({
-    ...db,
-    trips: existing ? db.trips.map((t) => (t.id === row.id ? row : t)) : [...db.trips, row],
-  });
-  return row;
+  const { error } = existing
+    ? await agencySupabase.from("agency_trips").update(row).eq("id", existing.id)
+    : await agencySupabase.from("agency_trips").insert({ ...row, status: "publie" });
+  if (error) throw rpcError(error, "Publication du départ impossible.");
+  await refreshAgency(true);
 }
 
-export function cancelTrip(tripId: string, reason: string) {
-  const s = scopedStaff();
-  if (s.role !== "admin") throw new Error("Réservé à l'administrateur.");
-  const trip = db.trips.find((t) => t.id === tripId && t.agencyId === s.agencyId);
-  if (!trip) throw new Error("Départ introuvable.");
-  const agency = db.agencies.find((a) => a.id === s.agencyId)!;
-  const bookings = db.bookings.map((b) => {
-    if (b.tripId !== tripId || (b.status !== "attente" && b.status !== "confirmee")) return b;
-    const pay: AgencyPayStatus = b.pay === "paye" ? "rembourse" : b.pay === "a_payer" ? "sans" : b.pay;
-    return {
-      ...b,
-      status: "annulee" as const,
-      pay,
-      refund: b.pay === "paye" ? b.total : 0,
-      cancelReason: reason || "Départ annulé par l'agence",
-      cancelledAt: new Date().toISOString(),
-    };
-  });
-  void agency;
-  commit({
-    ...db,
-    trips: db.trips.map((t) => (t.id === tripId ? { ...t, status: "annule" } : t)),
-    bookings,
-  });
+export async function cancelTrip(tripId: string, reason: string): Promise<void> {
+  assertAdmin();
+  const { error } = await agencySupabase.rpc("agency_cancel_trip", { p_trip_id: tripId, p_reason: reason });
+  if (error) throw rpcError(error, "Annulation du départ impossible.");
+  await refreshAgency(true);
 }
 
-export function sellSeats(args: {
+// ---------------------------------------------------------------------
+// Ventes et embarquement (fonctions SQL : droits + verrou + prix côté serveur)
+// ---------------------------------------------------------------------
+export async function sellSeats(args: {
   tripId: string;
   seatNos: number[];
   passenger: string;
@@ -468,53 +662,25 @@ export function sellSeats(args: {
   payMethod: AgencyPayMethod | null;
   fromIdx?: number;
   toIdx?: number;
-}): AgencyBooking {
-  const s = scopedStaff();
-  assertPerm("vendre");
-  const trip = db.trips.find((t) => t.id === args.tripId && t.agencyId === s.agencyId);
-  if (!trip || trip.status !== "publie") throw new Error("Départ indisponible.");
-  if (new Date(trip.departAt).getTime() < Date.now()) throw new Error("Départ déjà passé.");
-  const fromIdx = args.fromIdx ?? 0;
-  const toIdx = args.toIdx ?? lastStopIndex(trip);
-  if (toIdx <= fromIdx) throw new Error("La descente doit être après la montée.");
-  const taken = occupiedOnLegs(db, trip.id, fromIdx, toIdx);
-  for (const n of args.seatNos) {
-    if (n < 1 || n > trip.seats || taken.has(n)) {
-      throw new Error(`La place ${n} vient d'être vendue. Choisissez d'autres places.`);
-    }
-  }
-  const agency = db.agencies.find((a) => a.id === s.agencyId)!;
-  const unit = farePrice(trip, fromIdx, toIdx);
-  const booking: AgencyBooking = {
-    id: uid(),
-    code: generateAgencyBookingCode(agency.slug),
-    agencyId: s.agencyId,
-    tripId: trip.id,
-    fromIdx,
-    toIdx,
-    passenger: args.passenger.trim(),
-    phone: args.phone.replace(/\D/g, "").slice(0, 8),
-    seats: args.seatNos.length,
-    seatNos: [...args.seatNos].sort((a, b) => a - b),
-    total: unit * args.seatNos.length,
-    channel: "guichet",
-    pointId: "principal",
-    agentId: s.id,
-    status: "confirmee",
-    pay: args.pay,
-    payMethod: args.pay === "a_payer" ? null : args.payMethod,
-    createdAt: new Date().toISOString(),
-    boarded: false,
-    boardedAt: null,
-    refund: null,
-    cancelReason: null,
-    cancelledAt: null,
-  };
-  commit({ ...db, bookings: [...db.bookings, booking] });
-  return booking;
+}): Promise<AgencyBooking> {
+  scopedStaff();
+  const { data, error } = await agencySupabase.rpc("agency_sell_seats", {
+    p_trip_id: args.tripId,
+    p_seat_nos: args.seatNos,
+    p_passenger: args.passenger.trim(),
+    p_phone: args.phone.replace(/\D/g, "").slice(0, 8),
+    p_pay: args.pay,
+    p_pay_method: args.pay === "a_payer" ? null : args.payMethod,
+    p_from: args.fromIdx ?? 0,
+    p_to: args.toIdx ?? null,
+  });
+  if (error) throw rpcError(error, "Vente impossible.");
+  await refreshAgency(true);
+  const row = (Array.isArray(data) ? data[0] : data) as Row;
+  return db.bookings.find((b) => b.id === str(row?.id)) ?? mapBooking(row);
 }
 
-export function bookFromApp(args: {
+export async function bookFromApp(args: {
   tripId: string;
   seatNos?: number[];
   seats?: number;
@@ -522,97 +688,40 @@ export function bookFromApp(args: {
   phone: string;
   fromIdx?: number;
   toIdx?: number;
-}): AgencyBooking {
+}): Promise<AgencyBooking> {
   const trip = db.trips.find((t) => t.id === args.tripId);
-  if (!trip || trip.status !== "publie") throw new Error("Départ indisponible.");
-  const fromIdx = args.fromIdx ?? 0;
-  const toIdx = args.toIdx ?? lastStopIndex(trip);
-  if (toIdx <= fromIdx) throw new Error("La descente doit être après la montée.");
-  const nos =
-    args.seatNos && args.seatNos.length
-      ? args.seatNos
-      : firstFreeSeats(db, trip, args.seats ?? 1, fromIdx, toIdx);
-  if (nos.length < (args.seats ?? nos.length)) throw new Error("Plus assez de places.");
-  const taken = occupiedOnLegs(db, trip.id, fromIdx, toIdx);
-  if (nos.some((n) => taken.has(n))) throw new Error("Places déjà prises.");
-  const agency = db.agencies.find((a) => a.id === trip.agencyId)!;
-  const unit = farePrice(trip, fromIdx, toIdx);
-  const booking: AgencyBooking = {
-    id: uid(),
-    code: generateAgencyBookingCode(agency.slug),
-    agencyId: trip.agencyId,
-    tripId: trip.id,
-    fromIdx,
-    toIdx,
+  const { data, error } = await supabase.rpc("agency_book_from_app", {
+    p_trip_id: args.tripId,
+    p_passenger: args.passenger.trim(),
+    p_phone: args.phone.replace(/\D/g, "").slice(0, 8),
+    p_seats: args.seatNos?.length || args.seats || 1,
+    p_seat_nos: args.seatNos && args.seatNos.length ? args.seatNos : null,
+    p_from: args.fromIdx ?? 0,
+    p_to: args.toIdx ?? null,
+  });
+  if (error) throw rpcError(error, "Réservation impossible.");
+  const row = (Array.isArray(data) ? data[0] : data) as Row;
+  void refreshAgency(true);
+  return {
+    ...mapBooking(row),
+    agencyId: trip?.agencyId ?? "",
+    tripId: args.tripId,
+    fromIdx: args.fromIdx ?? 0,
+    toIdx: args.toIdx ?? (trip?.stops?.length ? trip.stops.length - 1 : 1),
     passenger: args.passenger.trim(),
     phone: args.phone.replace(/\D/g, "").slice(0, 8),
-    seats: nos.length,
-    seatNos: nos,
-    total: unit * nos.length,
+    seats: (row?.seat_nos as number[] | undefined)?.length ?? 1,
     channel: "app",
-    pointId: "app",
-    agentId: null,
-    status: "attente",
     pay: "a_payer",
-    payMethod: null,
     createdAt: new Date().toISOString(),
-    boarded: false,
-    boardedAt: null,
-    refund: null,
-    cancelReason: null,
-    cancelledAt: null,
   };
-  commit({ ...db, bookings: [...db.bookings, booking] });
-  return booking;
 }
 
-export function cancelBooking(id: string, reason: string) {
-  const s = scopedStaff();
-  assertPerm("annuler");
-  const b = db.bookings.find((x) => x.id === id && x.agencyId === s.agencyId);
-  if (!b) throw new Error("Réservation introuvable.");
-  const trip = db.trips.find((t) => t.id === b.tripId)!;
-  const agency = db.agencies.find((a) => a.id === s.agencyId)!;
-  const { refund, pay } = refundForCancel(agency, trip, b);
-  commit({
-    ...db,
-    bookings: db.bookings.map((x) =>
-      x.id === id
-        ? {
-            ...x,
-            status: "annulee",
-            pay,
-            refund,
-            cancelReason: reason,
-            cancelledAt: new Date().toISOString(),
-          }
-        : x
-    ),
-  });
-}
-
-export function markPaid(id: string, method: AgencyPayMethod) {
-  const s = scopedStaff();
-  assertPerm("reservations");
-  commit({
-    ...db,
-    bookings: db.bookings.map((b) =>
-      b.id === id && b.agencyId === s.agencyId
-        ? { ...b, pay: "paye", payMethod: method, status: b.status === "attente" ? "confirmee" : b.status }
-        : b
-    ),
-  });
-}
-
-export function updatePassenger(id: string, passenger: string, phone: string) {
-  const s = scopedStaff();
-  assertPerm("reservations");
-  commit({
-    ...db,
-    bookings: db.bookings.map((b) =>
-      b.id === id && b.agencyId === s.agencyId ? { ...b, passenger, phone } : b
-    ),
-  });
+export async function cancelBooking(id: string, reason: string): Promise<void> {
+  scopedStaff();
+  const { error } = await agencySupabase.rpc("agency_cancel_booking", { p_id: id, p_reason: reason });
+  if (error) throw rpcError(error, "Annulation impossible.");
+  await refreshAgency(true);
 }
 
 export type BoardResult =
@@ -624,59 +733,55 @@ export type BoardResult =
   | "other_agency"
   | "unknown";
 
-export function inspectTicket(code: string): { result: BoardResult; booking?: AgencyBooking; trip?: AgencyTrip } {
+export async function inspectTicket(
+  code: string
+): Promise<{ result: BoardResult; booking?: AgencyBooking; trip?: AgencyTrip }> {
   const s = scopedStaff();
-  assertPerm("embarquement");
+  if (!hasPerm(s, "embarquement")) throw new Error("Autorisation insuffisante.");
   const c = code.trim().toUpperCase();
-  const booking = db.bookings.find((b) => b.code.toUpperCase() === c);
-  if (!booking) return { result: "unknown" };
-  if (booking.agencyId !== s.agencyId) return { result: "other_agency", booking };
-  const trip = db.trips.find((t) => t.id === booking.tripId);
+  let booking = db.bookings.find((b) => b.code.toUpperCase() === c && b.agencyId === s.agencyId);
+  if (!booking) {
+    await refreshAgency(true);
+    booking = db.bookings.find((b) => b.code.toUpperCase() === c && b.agencyId === s.agencyId);
+  }
+  if (!booking) {
+    const { data: exists } = await agencySupabase.rpc("agency_ticket_exists", { p_code: c });
+    return { result: exists === true ? "other_agency" : "unknown" };
+  }
+  const trip = db.trips.find((t) => t.id === booking!.tripId);
   if (booking.status === "annulee" || trip?.status === "annule") return { result: "cancelled", booking, trip };
   if (booking.boarded) return { result: "used", booking, trip };
-  const today = new Date().toISOString().slice(0, 10);
-  if (trip && trip.departAt.slice(0, 10) !== today) return { result: "wrong_day", booking, trip };
+  const today = new Date().toDateString();
+  if (trip && new Date(trip.departAt).toDateString() !== today) return { result: "wrong_day", booking, trip };
   if (booking.pay === "a_payer" || booking.status === "attente") return { result: "unpaid", booking, trip };
   return { result: "ok", booking, trip };
 }
 
-export function boardTicket(id: string, collectPay?: AgencyPayMethod) {
-  const s = scopedStaff();
-  assertPerm("embarquement");
-  commit({
-    ...db,
-    bookings: db.bookings.map((b) => {
-      if (b.id !== id || b.agencyId !== s.agencyId) return b;
-      const pay = collectPay ? ("paye" as const) : b.pay;
-      const status = collectPay && b.status === "attente" ? ("confirmee" as const) : b.status;
-      return {
-        ...b,
-        pay,
-        payMethod: collectPay ?? b.payMethod,
-        status,
-        boarded: true,
-        boardedAt: new Date().toISOString(),
-      };
-    }),
+export async function boardTicket(id: string, collectPay?: AgencyPayMethod): Promise<void> {
+  scopedStaff();
+  const { error } = await agencySupabase.rpc("agency_board_ticket", {
+    p_id: id,
+    p_collect_pay: collectPay ?? null,
   });
+  if (error) throw rpcError(error, "Embarquement impossible.");
+  await refreshAgency(true);
 }
 
-export function findAgencyBookingByCode(code: string): {
+export async function findAgencyBookingByCode(code: string): Promise<{
   booking: AgencyBooking;
   trip: AgencyTrip;
   agency: Agency;
-} | null {
-  const c = code.trim().toUpperCase();
-  const booking = db.bookings.find((b) => b.code.toUpperCase() === c);
-  if (!booking) return null;
-  const trip = db.trips.find((t) => t.id === booking.tripId);
-  const agency = db.agencies.find((a) => a.id === booking.agencyId);
-  if (!trip || !agency) return null;
-  return { booking, trip, agency };
+} | null> {
+  const client = currentStaff() ? agencySupabase : supabase;
+  const { data, error } = await client.rpc("get_agency_booking_by_code", { p_code: code.trim() });
+  if (error) throw rpcError(error, "Recherche impossible.");
+  if (!data) return null;
+  const d = data as { booking: Row; trip: Row; agency: Row };
+  return { booking: mapBooking(d.booking), trip: mapTrip(d.trip), agency: mapAgency(d.agency) };
 }
 
 export function visibleBookings(): AgencyBooking[] {
   const s = currentStaff();
   if (!s) return [];
-  return db.bookings.filter((b) => b.agencyId === s.agencyId);
+  return db.bookings.filter((b) => b.agencyId === s.agencyId && !b.id.startsWith("pub-"));
 }

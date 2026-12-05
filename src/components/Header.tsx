@@ -188,7 +188,7 @@ export default function Header({ className }: { className?: string }) {
   }
 
   async function handleLogout() {
-    if (agencyNav) logoutAgency();
+    if (agencyNav) await logoutAgency();
     await signOut();
     navigate("/login", { replace: true, state: {} });
   }
