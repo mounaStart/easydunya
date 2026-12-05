@@ -12,11 +12,21 @@
 -- 2) Exécuter ensuite la partie « Purge » (tout ou rien : en cas d'erreur,
 --    rien n'est supprimé).
 -- Action irréversible : faire une sauvegarde avant (Database → Backups).
+--
+-- Garde-fou : la purge refuse de tourner si app_config ne pointe pas vers
+-- ce projet (évite une exécution accidentelle sur un autre environnement).
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
 -- Aperçu
 -- ---------------------------------------------------------------------
+select 'identité projet' as info,
+  coalesce(
+    (select value from public.app_config where key = 'edge_send_fcm_url' limit 1),
+    (select value from public.app_config where key = 'edge_send_push_url' limit 1),
+    '(aucune URL edge_* dans app_config)'
+  ) as url_attendue_prfmqfnaqtmyfyxqjeli;
+
 select 'comptes à conserver (admin)' as info, u.email, p.full_name, p.phone
 from auth.users u
 join public.profiles p on p.id = u.id
@@ -38,7 +48,19 @@ do $$
 declare
   admins int;
   t text;
+  project_ok boolean;
 begin
+  -- Identité du projet : au moins une URL edge doit contenir le ref prod.
+  select exists (
+    select 1 from public.app_config
+    where key in ('edge_send_fcm_url', 'edge_send_push_url')
+      and value like '%prfmqfnaqtmyfyxqjeli%'
+  ) into project_ok;
+  if not project_ok then
+    raise exception
+      'Mauvais projet : purge annulée (attendu prfmqfnaqtmyfyxqjeli dans app_config.edge_*_url).';
+  end if;
+
   select count(*) into admins
   from public.profiles p
   join auth.users u on u.id = p.id
