@@ -169,10 +169,12 @@ export async function updateBookingStatus(
   bookingId: string,
   status: Booking["status"]
 ) {
-  const { error } = await supabase
-    .from("bookings")
-    .update({ status })
-    .eq("id", bookingId);
+  // Transitions chauffeur uniquement via RPC (migration 0060) :
+  // verrouille le trajet et refuse confirmed si places insuffisantes.
+  const { error } = await supabase.rpc("driver_set_booking_status", {
+    p_booking_id: bookingId,
+    p_status: status,
+  });
 
   // Notifications passager : trigger SQL trg_booking_notify_status (migration 0020)
 
@@ -205,7 +207,7 @@ export async function cancelBooking(
 
   const trimmedReason = reason?.trim() || null;
 
-  // 1) RPC serveur (migration 0016) — le plus fiable
+  // RPC uniquement (0016 + 0060) : plus de UPDATE direct sur status/seats/trip_id.
   const { error: rpcError } = await supabase.rpc("passenger_cancel_booking", {
     p_booking_id: bookingId,
     p_reason: trimmedReason,
@@ -213,38 +215,11 @@ export async function cancelBooking(
 
   if (rpcError) {
     const msg = rpcError.message ?? "";
-    const fnMissing =
-      /passenger_cancel_booking/i.test(msg) ||
-      /Could not find the function/i.test(msg);
-
-    if (!fnMissing) {
-      // Erreurs métier explicites
-      if (/already_closed/i.test(msg)) return { error: "already_closed" };
-      if (/reason_required/i.test(msg)) return { error: "reason_required" };
-      if (/not_allowed/i.test(msg)) return { error: "not_allowed" };
-      if (/trip_already_started/i.test(msg)) return { error: "trip_started" };
-      return { error: msg };
-    }
-
-    // 2) Repli : mise à jour directe (avant migration 0016)
-    const payload: Record<string, unknown> = { status: "cancelled" };
-    if (trimmedReason) payload.cancel_reason = trimmedReason;
-
-    let { error: updError } = await supabase
-      .from("bookings")
-      .update(payload)
-      .eq("id", bookingId);
-
-    // Colonne cancel_reason absente → annuler sans motif en base
-    if (updError && /cancel_reason/i.test(updError.message)) {
-      const retry = await supabase
-        .from("bookings")
-        .update({ status: "cancelled" })
-        .eq("id", bookingId);
-      updError = retry.error;
-    }
-
-    if (updError) return { error: updError.message };
+    if (/already_closed/i.test(msg)) return { error: "already_closed" };
+    if (/reason_required/i.test(msg)) return { error: "reason_required" };
+    if (/not_allowed/i.test(msg)) return { error: "not_allowed" };
+    if (/trip_already_started/i.test(msg)) return { error: "trip_started" };
+    return { error: msg };
   }
 
   // Notification chauffeur : trigger SQL trg_booking_notify_status (migration 0020)
