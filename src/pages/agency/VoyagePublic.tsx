@@ -4,7 +4,8 @@ import TicketCard from "../../components/agency/TicketCard";
 import { useAuth } from "../../hooks/useAuth";
 import { rememberBookingCode } from "../../hooks/useBookings";
 import { stopIndicesForRoute } from "../../lib/agency/public";
-import { bookFromApp, getAgencyDb, subscribeAgency } from "../../lib/agency/store";
+import { bookFromApp, getAgencyDb, hydrateAgencyCloud, isAgencyLoading, subscribeAgency } from "../../lib/agency/store";
+import type { AgencyBooking } from "../../lib/agency/types";
 import { firstFreeSeats, freeOnLegs, freeSeatCount } from "../../lib/agency/rules";
 import { displayFromPrice, farePrice, lastStopIndex, tripStops } from "../../lib/agency/trip";
 import { formatPrice, parseRequestedSeats } from "../../lib/utils";
@@ -15,6 +16,9 @@ export default function AgencyVoyagePublic() {
   const { profile } = useAuth();
   const [, setTick] = useState(0);
   useEffect(() => subscribeAgency(() => setTick((n) => n + 1)), []);
+  useEffect(() => {
+    void hydrateAgencyCloud();
+  }, []);
   const db = getAgencyDb();
   const trip = db.trips.find((t) => t.id === tripId);
   const agency = trip ? db.agencies.find((a) => a.id === trip.agencyId) : null;
@@ -29,8 +33,8 @@ export default function AgencyVoyagePublic() {
   const [name, setName] = useState(profile?.full_name ?? "");
   const [phone, setPhone] = useState((profile?.phone ?? "").replace(/\D/g, "").slice(-8));
   const [err, setErr] = useState<string | null>(null);
-  const [doneId, setDoneId] = useState<string | null>(null);
-  const booking = db.bookings.find((b) => b.id === doneId);
+  const [booking, setBooking] = useState<AgencyBooking | null>(null);
+  const [sending, setSending] = useState(false);
 
   const seatsQuery = search.get("seats");
   useEffect(() => {
@@ -43,6 +47,14 @@ export default function AgencyVoyagePublic() {
     const want = parseRequestedSeats(seatsQuery) ?? 1;
     setSeats(Math.min(Math.max(1, want), Math.max(1, free)));
   }, [trip?.id, fromQ, toQ, seatsQuery]);
+
+  if (!trip && isAgencyLoading()) {
+    return (
+      <div className="page max-w-lg">
+        <div className="card p-6 text-center text-slate-500">Chargement…</div>
+      </div>
+    );
+  }
 
   if (!trip || !agency || trip.status !== "publie") {
     return (
@@ -71,11 +83,12 @@ export default function AgencyVoyagePublic() {
     );
   }
 
-  function book() {
-    if (!trip) return;
+  async function book() {
+    if (!trip || sending) return;
     setErr(null);
+    setSending(true);
     try {
-      const b = bookFromApp({
+      const b = await bookFromApp({
         tripId: trip.id,
         seats,
         seatNos: firstFreeSeats(db, trip, seats, fromIdx, toIdx),
@@ -85,9 +98,11 @@ export default function AgencyVoyagePublic() {
         toIdx,
       });
       rememberBookingCode(b.code);
-      setDoneId(b.id);
+      setBooking(b);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -154,7 +169,7 @@ export default function AgencyVoyagePublic() {
         <p className="font-extrabold">{formatPrice(unit * seats)}</p>
         <p className="text-xs text-slate-400">Pas de GPS : rendez-vous au point de départ de l’agence.</p>
         {err && <p className="text-sm text-rose-600">{err}</p>}
-        <button type="button" className="btn-primary w-full" disabled={name.trim().length < 2 || phone.length !== 8 || freeLeg < 1} onClick={book}>
+        <button type="button" className="btn-primary w-full" disabled={sending || name.trim().length < 2 || phone.length !== 8 || freeLeg < 1} onClick={() => void book()}>
           Réserver
         </button>
       </div>

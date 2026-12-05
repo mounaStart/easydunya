@@ -531,7 +531,6 @@
   },
   "agency": {
     "space": "Espace agence",
-    "demoBanner": "Démo : les données de l’Espace agence restent sur cet appareil uniquement (non synchronisées, non sécurisées côté serveur). Ne pas utiliser pour de vraies ventes.",
     "inactive": "Agence non active.",
     "owner": "Propriétaire",
     "employee": "Employé",
@@ -665,7 +664,14 @@
       "activateConfirm": "Réactiver ce compte ?",
       "inviteTitle": "Inviter un employé",
       "login": "Identifiant",
-      "displayName": "Nom affiché"
+      "displayName": "Nom affiché",
+      "loginHint": "Identifiant unique, par exemple {{prefix}}.moussa (lettres minuscules, chiffres, point, tiret).",
+      "credentialsTitle": "Identifiants à remettre à {{name}}",
+      "credentialsHint": "Ce mot de passe temporaire ne sera plus affiché. L’employé devra le changer à sa première connexion.",
+      "newPassword": "Nouveau mot de passe",
+      "newPasswordConfirm": "Générer un nouveau mot de passe temporaire pour ce compte ?",
+      "creating": "Création…",
+      "password": "Mot de passe"
     },
     "preset": {
       "vendeur": "Vendeur guichet",
@@ -735,6 +741,15 @@
       "rembourse": "Remboursé",
       "rembourse_partiel": "Remboursé partiel",
       "sans": "—"
-    }
+    },
+    "pwd": {
+      "title": "Choisissez votre mot de passe",
+      "lead": "Pour sécuriser votre compte, remplacez le mot de passe temporaire reçu par un mot de passe personnel (8 caractères minimum).",
+      "new": "Nouveau mot de passe",
+      "confirm": "Confirmer le mot de passe",
+      "mismatch": "Les deux mots de passe ne correspondent pas.",
+      "save": "Enregistrer"
+    },
+    "loading": "Chargement de l’espace agence…"
   }
 }

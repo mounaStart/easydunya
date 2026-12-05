@@ -88,10 +88,10 @@ export default function AgencyDeparts() {
                   <button
                     type="button"
                     className="btn-ghost text-rose-700 text-xs"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!confirm(t("agency.cancelTripConfirm"))) return;
                       try {
-                        cancelTrip(tr.id, t("agency.cancelTrip"));
+                        await cancelTrip(tr.id, t("agency.cancelTrip"));
                       } catch (e) {
                         alert(e instanceof Error ? e.message : t("common.error"));
                       }
@@ -167,7 +167,7 @@ function PublishModal({
     if (v) setSeats(v.seats);
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
     if (!driverId) {
@@ -196,7 +196,7 @@ function PublishModal({
         fares = buildFares(stops);
       }
       const endFare = stops && fares ? fares[`0-${stops.length - 1}`] : undefined;
-      publishTrip({
+      await publishTrip({
         fromCityId: fromId,
         toCityId: toId,
         fromName,
