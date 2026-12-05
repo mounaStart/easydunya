@@ -20,12 +20,18 @@ export function isValidPhone(raw: string): boolean {
   return digits.length >= 8 && digits.length <= 15;
 }
 
-/** Mot de passe temporaire standard Easy Dunya : numéro (8 chiffres) + ED */
-export function phoneToDefaultPassword(raw: string): string {
-  return `${normalizePhone(raw)}ED`;
-}
+// Sans 0/O, 1/I/L : le mot de passe est souvent dicté par téléphone.
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
-/** Mot de passe réservation téléphonique admin : ES + numéro renseigné */
-export function phoneToCallBookingPassword(raw: string): string {
-  return `ES${normalizePhone(raw)}`;
+/** Mot de passe temporaire aléatoire (à changer à la première connexion). */
+export function generateTempPassword(length = 10): string {
+  const n = TEMP_PASSWORD_ALPHABET.length;
+  const bound = Math.floor(0x100000000 / n) * n;
+  const buf = new Uint32Array(1);
+  let out = "";
+  while (out.length < length) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < bound) out += TEMP_PASSWORD_ALPHABET[buf[0] % n];
+  }
+  return out;
 }

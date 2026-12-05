@@ -5,7 +5,7 @@ import type { UserAdmin, UserRole } from "../../lib/types";
 import Spinner from "../../components/Spinner";
 import { labelDriverStatus, labelUserRole } from "../../lib/statusLabels";
 import { mapAuthError } from "../../lib/authErrors";
-import { isValidPhone, phoneToDefaultPassword } from "../../lib/phone";
+import { generateTempPassword } from "../../lib/phone";
 
 type RoleFilter = "all" | UserRole;
 
@@ -19,7 +19,7 @@ export default function AdminUsers() {
   const load = useCallback(async () => {
     setLoading(true);
     let q = supabase
-      .from("users_admin")
+      .rpc("admin_list_users")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(200);
@@ -64,15 +64,11 @@ export default function AdminUsers() {
   });
 
   async function resetPassword(u: UserAdmin) {
-    if (!u.phone || !isValidPhone(u.phone)) {
-      alert("Numéro de téléphone manquant ou invalide pour cet utilisateur.");
-      return;
-    }
-    const pwd = phoneToDefaultPassword(u.phone);
+    const pwd = generateTempPassword();
     const label = u.full_name ?? u.phone ?? u.email ?? "utilisateur";
     if (
       !confirm(
-        `Réinitialiser le mot de passe de ${label} ?\n\nNouveau mot de passe : ${pwd}\n(téléphone + ED)`
+        `Réinitialiser le mot de passe de ${label} ?\n\nUn mot de passe temporaire aléatoire sera généré. L'utilisateur devra le changer à sa prochaine connexion.`
       )
     ) {
       return;
@@ -80,7 +76,6 @@ export default function AdminUsers() {
     const { data, error } = await supabase.functions.invoke("reset-user-password", {
       body: {
         userId: u.id,
-        phone: u.phone,
         newPassword: pwd,
       },
     });
@@ -93,7 +88,9 @@ export default function AdminUsers() {
       alert(mapAuthError(payload.error));
       return;
     }
-    alert(`Mot de passe réinitialisé : ${pwd}`);
+    alert(
+      `Mot de passe temporaire de ${label} : ${pwd}\n\nNotez-le maintenant et communiquez-le à l'utilisateur.`
+    );
   }
 
   async function changeRole(u: UserAdmin, role: UserRole) {

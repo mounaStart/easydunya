@@ -105,13 +105,11 @@ export default function Reservation() {
       if (cancelled) return;
       const tp = (data as TripPublic | null) ?? null;
       setTrip(tp);
-      if (tp?.driver_id) {
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("phone")
-          .eq("id", tp.driver_id)
-          .maybeSingle();
-        if (!cancelled) setDriverPhone((prof as { phone?: string } | null)?.phone ?? null);
+      if (tp?.driver_id && active.confirmation_code) {
+        const { data: phone } = await supabase.rpc("get_driver_phone_by_code", {
+          p_code: active.confirmation_code,
+        });
+        if (!cancelled) setDriverPhone(typeof phone === "string" ? phone : null);
       }
     })();
     return () => {
