@@ -5,7 +5,7 @@ import Spinner from "../../components/Spinner";
 import { useAuth } from "../../hooks/useAuth";
 import { useCities } from "../../hooks/useCities";
 import { useTranslation } from "react-i18next";
-import { isValidPhone, phoneToDefaultPassword } from "../../lib/phone";
+import { generateTempPassword, isValidPhone } from "../../lib/phone";
 import { labelDriverStatus } from "../../lib/statusLabels";
 
 type FilterId = "all" | "pending" | "approved" | "rejected" | "suspended";
@@ -36,7 +36,7 @@ export default function AdminDrivers({ onMutate }: Props) {
     setError(null);
 
     let q = supabase
-      .from("drivers_admin")
+      .rpc("admin_list_drivers")
       .select("*")
       .order("created_at", { ascending: false });
     if (filter !== "all") q = q.eq("driver_status", filter);
@@ -63,7 +63,7 @@ export default function AdminDrivers({ onMutate }: Props) {
           : mapped.filter((d) => d.driver_status === filter)
       );
       setError(
-        "ℹ Vue drivers_admin non disponible. Exécutez supabase/migrations/0003_admin_stats.sql."
+        "ℹ Liste détaillée indisponible (emails masqués). Exécutez supabase/migrations/0052_security_lockdown.sql."
       );
     } else {
       setDrivers((data as DriverAdmin[]) ?? []);
@@ -312,7 +312,7 @@ function CreateDriverForm({ onCreated }: { onCreated: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const password = phoneToDefaultPassword(phone);
+  const [password, setPassword] = useState(generateTempPassword);
 
   async function submit() {
     setError(null);
@@ -335,7 +335,11 @@ function CreateDriverForm({ onCreated }: { onCreated: () => void }) {
       setError(res.error);
       return;
     }
+    alert(
+      `Compte chauffeur créé.\n\nTéléphone : ${phone}\nMot de passe temporaire : ${password}\n\nCommuniquez-le au chauffeur : il devra le changer à sa première connexion.`
+    );
     // Réinitialise, ferme le formulaire et rafraîchit la liste des chauffeurs
+    setPassword(generateTempPassword());
     setFullName("");
     setPhone("");
     setBaseCityId("");
@@ -386,7 +390,7 @@ function CreateDriverForm({ onCreated }: { onCreated: () => void }) {
         <div>
           <label className="label">Mot de passe temporaire *</label>
           <input className="input bg-slate-50" value={password} readOnly />
-          <p className="text-xs text-slate-500 mt-1">Généré : téléphone + ED</p>
+          <p className="text-xs text-slate-500 mt-1">Généré aléatoirement — à noter et communiquer au chauffeur</p>
         </div>
         <div>
           <label className="label">Ville de base</label>

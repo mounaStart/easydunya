@@ -27,19 +27,22 @@ function phoneToEmail(raw: string): string {
   return `${normalizePhone(raw)}@phone.easydunya.app`;
 }
 
-function phoneToCallBookingPassword(raw: string): string {
-  return `ES${normalizePhone(raw)}`;
-}
+// Sans 0/O, 1/I/L : le mot de passe est dicté au passager par téléphone.
+const PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
-function generateConfirmationCode(length = 6): string {
-  const bound = Math.floor(0x100000000 / CODE_ALPHABET.length) * CODE_ALPHABET.length;
+function randomString(alphabet: string, length: number): string {
+  const bound = Math.floor(0x100000000 / alphabet.length) * alphabet.length;
   const buf = new Uint32Array(1);
   let out = "";
   while (out.length < length) {
     crypto.getRandomValues(buf);
-    if (buf[0] < bound) out += CODE_ALPHABET[buf[0] % CODE_ALPHABET.length];
+    if (buf[0] < bound) out += alphabet[buf[0] % alphabet.length];
   }
   return out;
+}
+
+function generateConfirmationCode(length = 6): string {
+  return randomString(CODE_ALPHABET, length);
 }
 
 function json(body: Record<string, unknown>, status = 200) {
@@ -120,7 +123,7 @@ Deno.serve(async (req) => {
   const phone = normalizePhone(body.phone ?? "");
   const seats = Math.floor(Number(body.seats ?? 1));
   const pickupQuartier = (body.pickupQuartier ?? "").trim() || null;
-  const password = phoneToCallBookingPassword(phone);
+  const password = randomString(PASSWORD_ALPHABET, 10);
 
   if (!tripId) return json({ error: "Voyage requis." }, 400);
   if (!fullName) return json({ error: "Nom du passager requis." }, 400);
