@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCities } from "../../hooks/useCities";
 import { adminBookPassenger } from "../../lib/adminBooking";
-import { isValidPhone, normalizePhone, phoneToCallBookingPassword } from "../../lib/phone";
+import { isValidPhone, normalizePhone } from "../../lib/phone";
 import { supabase } from "../../lib/supabase";
 import type { TripPublic } from "../../lib/types";
 import {
@@ -43,8 +43,6 @@ export default function AdminBookPassenger() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
   const [copied, setCopied] = useState<"code" | "password" | null>(null);
-
-  const passwordPreview = phone ? phoneToCallBookingPassword(phone) : "";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -141,7 +139,7 @@ export default function AdminBookPassenger() {
     setSuccess({
       confirmationCode: result.confirmationCode,
       accountCreated: Boolean(result.accountCreated),
-      password: result.password ?? (result.accountCreated ? passwordPreview : null),
+      password: result.password ?? null,
       fullName: fullName.trim(),
       phone: normalizePhone(phone),
       seats,
@@ -267,12 +265,6 @@ export default function AdminBookPassenger() {
               />
             </div>
           </div>
-          {passwordPreview && (
-            <p className="text-xs text-slate-500 mt-3">
-              {t("admin.book.passwordPreview")}:{" "}
-              <span className="font-mono font-semibold text-ink">{passwordPreview}</span>
-            </p>
-          )}
           {error && (
             <p className="text-sm text-rose-700 bg-rose-50 px-3 py-2 rounded-lg mt-3">{error}</p>
           )}

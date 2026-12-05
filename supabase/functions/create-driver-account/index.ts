@@ -25,6 +25,10 @@ function phoneToEmail(raw: string): string {
   return `${normalizePhone(raw)}@phone.easydunya.app`;
 }
 
+function isPredictablePassword(password: string, phone: string): boolean {
+  return !!phone && password.replace(/\D/g, "").includes(phone);
+}
+
 function json(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -89,6 +93,9 @@ Deno.serve(async (req) => {
   }
   if (password.length < 6) {
     return json({ error: "Le mot de passe doit contenir au moins 6 caractères." }, 400);
+  }
+  if (isPredictablePassword(password, phone)) {
+    return json({ error: "Mot de passe trop prévisible (basé sur le numéro)." }, 400);
   }
 
   const { data: taken } = await admin.rpc("is_phone_taken", { p_phone: phone });
