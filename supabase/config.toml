@@ -24,3 +24,9 @@ verify_jwt = true
 
 [functions.delete-own-account]
 verify_jwt = true
+
+[functions.admin-create-agency]
+verify_jwt = true
+
+[functions.agency-staff]
+verify_jwt = true
