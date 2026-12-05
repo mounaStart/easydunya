@@ -747,33 +747,59 @@ $$;
 
 create or replace function public.get_agency_booking_by_code(p_code text)
 returns json
-language sql
-stable
+language plpgsql
+volatile
 security definer
 set search_path = public
 as $$
+declare
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_agency uuid;
+  v_full boolean;
+  v_out json;
+begin
+  if v_code !~ '^ED-[A-Z]{3}-[A-Z0-9]{5}$' then
+    return null;
+  end if;
+  select b.agency_id into v_agency from public.agency_bookings b where b.code = v_code;
+  v_full := public.is_platform_admin() or (v_agency is not null and v_agency = public.my_agency_id());
+  if not v_full and to_regprocedure('public.enforce_rate_limit(text,text,integer,integer,text)') is not null then
+    execute 'select public.enforce_rate_limit($1, coalesce($2, public.request_ip()), 30, 3600, $3)'
+      using 'agency_code_lookup', auth.uid()::text, 'Trop de recherches. Réessayez dans une heure.';
+  end if;
+  if v_agency is null then
+    return null;
+  end if;
+
   select json_build_object(
     'booking', json_build_object(
       'id', b.id, 'code', b.code, 'agency_id', b.agency_id, 'trip_id', b.trip_id,
-      'from_idx', b.from_idx, 'to_idx', b.to_idx, 'passenger', b.passenger, 'phone', b.phone,
+      'from_idx', b.from_idx, 'to_idx', b.to_idx, 'passenger', b.passenger,
+      'phone', case when v_full then b.phone else repeat('•', greatest(length(b.phone) - 2, 0)) || right(b.phone, 2) end,
       'seats', b.seats, 'seat_nos', b.seat_nos, 'total', b.total, 'channel', b.channel,
       'status', b.status, 'pay', b.pay, 'pay_method', b.pay_method, 'created_at', b.created_at,
       'boarded', b.boarded, 'boarded_at', b.boarded_at, 'refund', b.refund,
       'cancel_reason', b.cancel_reason, 'cancelled_at', b.cancelled_at
     ),
-    'trip', to_json(t),
+    'trip', json_build_object(
+      'id', t.id, 'agency_id', t.agency_id, 'from_city_id', t.from_city_id, 'to_city_id', t.to_city_id,
+      'from_name', t.from_name, 'to_name', t.to_name, 'depart_at', t.depart_at, 'price', t.price,
+      'vehicle_id', t.vehicle_id, 'driver_id', t.driver_id, 'seats', t.seats, 'meeting', t.meeting,
+      'notes', t.notes, 'status', t.status, 'stops', t.stops, 'fares', t.fares
+    ),
     'agency', json_build_object(
       'id', a.id, 'name', a.name, 'slug', a.slug, 'address', a.address, 'city', a.city,
       'phone', a.phone, 'whatsapp', a.whatsapp, 'email', a.email, 'logo', a.logo,
       'cancel_hours', a.cancel_hours, 'cancel_fee', a.cancel_fee, 'status', a.status,
       'created_at', a.created_at, 'contact', a.contact, 'two_fa', a.two_fa
     )
-  )
+  ) into v_out
   from public.agency_bookings b
   join public.agency_trips t on t.id = b.trip_id
   join public.agencies a on a.id = b.agency_id
-  where b.code = upper(trim(p_code))
-  limit 1;
+  where b.code = v_code;
+  return v_out;
+end;
 $$;
 
 create or replace function public.agency_touch_login()
