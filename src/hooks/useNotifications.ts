@@ -107,20 +107,3 @@ export function useNotifications(userId: string | undefined) {
 
   return { items, loading, unread, refresh: load, markRead, markAllRead };
 }
-
-/** Envoie une notification à un utilisateur (via RPC SECURITY DEFINER). */
-export async function sendNotification(
-  userId: string,
-  title: string,
-  body?: string,
-  type?: string,
-  data?: Record<string, unknown>
-) {
-  await supabase.rpc("notify_user", {
-    p_user: userId,
-    p_title: title,
-    p_body: body ?? null,
-    p_type: type ?? null,
-    p_data: data ?? null,
-  });
-}
