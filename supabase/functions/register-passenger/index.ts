@@ -64,6 +64,20 @@ Deno.serve(async (req) => {
     return json({ error: "Le mot de passe doit contenir au moins 6 caractères." }, 400);
   }
 
+  const clientIp =
+    req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-real-ip") ??
+    (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+  if (clientIp) {
+    const { error: limitError } = await admin.rpc("check_signup_rate_limit", {
+      p_ip: clientIp,
+    });
+    // 200 + { error } : supabase-js n'expose pas le corps des réponses non-2xx.
+    if (limitError?.code === "PT429" || limitError?.message?.startsWith("Trop d")) {
+      return json({ error: limitError.message, code: "rate_limited" });
+    }
+  }
+
   const { data: taken, error: rpcError } = await admin.rpc("is_phone_taken", {
     p_phone: phone,
   });
