@@ -33,9 +33,29 @@ interface PushPayload {
   data?: Record<string, unknown> | null;
 }
 
+// Appel réservé au trigger SQL (jeton service_role dans app_config). La
+// passerelle vérifie la signature du JWT (verify_jwt = true) ; on contrôle
+// ici le rôle, sinon n'importe qui avec la clé anon publique pourrait
+// envoyer des notifications arbitraires.
+function isServiceCall(req: Request): boolean {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return false;
+  if (SERVICE_ROLE_KEY && token === SERVICE_ROLE_KEY) return true;
+  try {
+    const part = token.split(".")[1] ?? "";
+    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return payload?.role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
+  }
+  if (!isServiceCall(req)) {
+    return new Response("Forbidden", { status: 403 });
   }
 
   let payload: PushPayload;
