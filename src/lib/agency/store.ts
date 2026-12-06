@@ -263,14 +263,21 @@ async function fetchAll(): Promise<void> {
   const scoped = Boolean(staffRow?.active && myAgency?.status === "approved");
   if (staffRow && scoped) {
     const aid = staffRow.agencyId;
+    const isAgencyAdmin = staffRow.role === "admin";
+    const canSeeBookings =
+      isAgencyAdmin || hasPerm(staffRow, "reservations") || hasPerm(staffRow, "vendre") || hasPerm(staffRow, "embarquement");
     const [st, pt, vh, dr, bk] = await Promise.all([
-      c.from("agency_staff").select("*").eq("agency_id", aid).order("created_at"),
-      c.from("agency_points").select("*").eq("agency_id", aid),
-      c.from("agency_vehicles").select("*").eq("agency_id", aid),
-      c.from("agency_drivers").select("*").eq("agency_id", aid),
-      c.from("agency_bookings").select("*").eq("agency_id", aid).order("created_at", { ascending: false }),
+      isAgencyAdmin
+        ? c.from("agency_staff").select("*").eq("agency_id", aid).order("created_at")
+        : Promise.resolve({ data: [] as Row[] }),
+      isAgencyAdmin ? c.from("agency_points").select("*").eq("agency_id", aid) : Promise.resolve({ data: [] as Row[] }),
+      isAgencyAdmin ? c.from("agency_vehicles").select("*").eq("agency_id", aid) : Promise.resolve({ data: [] as Row[] }),
+      isAgencyAdmin ? c.from("agency_drivers").select("*").eq("agency_id", aid) : Promise.resolve({ data: [] as Row[] }),
+      canSeeBookings
+        ? c.from("agency_bookings").select("*").eq("agency_id", aid).order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] as Row[] }),
     ]);
-    staff = ((st.data ?? []) as Row[]).map(mapStaff);
+    staff = isAgencyAdmin ? ((st.data ?? []) as Row[]).map(mapStaff) : [staffRow];
     points = ((pt.data ?? []) as Row[]).map(mapPoint);
     const own = ((vh.data ?? []) as Row[]).map(mapVehicle);
     vehicles = [...vehicles.filter((v) => v.agencyId !== aid), ...own];

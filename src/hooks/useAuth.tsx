@@ -102,17 +102,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return p;
       }
 
-      // Aucun profil → le créer (sinon les réservations échouent : FK passenger_id)
+      // Aucun profil → le créer en passager uniquement (jamais trust metadata.role)
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
-      const roleMeta = meta.role;
-      const role: UserRole =
-        roleMeta === "driver" || roleMeta === "admin" ? roleMeta : "passenger";
+      const role: UserRole = "passenger";
       const payload = {
         id: u.id,
         role,
         full_name: (meta.full_name as string) ?? null,
         phone: (meta.phone as string) ?? null,
-        driver_status: role === "driver" ? "pending" : null,
+        driver_status: null,
       };
       const { data: created } = await supabase
         .from("profiles")

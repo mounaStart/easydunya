@@ -13,6 +13,7 @@
 // =====================================================================
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isServiceRoleBearer } from "../_shared/serviceAuth.ts";
 
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
@@ -40,28 +41,13 @@ interface PushPayload {
   data?: Record<string, unknown> | null;
 }
 
-// Appel réservé au trigger SQL (jeton service_role dans app_config). La
-// passerelle vérifie la signature du JWT (verify_jwt = true) ; on contrôle
-// ici le rôle, sinon n'importe qui avec la clé anon publique pourrait
-// envoyer des notifications arbitraires.
-function isServiceCall(req: Request): boolean {
-  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) return false;
-  if (SERVICE_ROLE_KEY && token === SERVICE_ROLE_KEY) return true;
-  try {
-    const part = token.split(".")[1] ?? "";
-    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
-    return payload?.role === "service_role";
-  } catch {
-    return false;
-  }
-}
-
+// Appel réservé au trigger SQL : Bearer == SERVICE_ROLE_KEY uniquement
+// (pas de décodage JWT non vérifié). verify_jwt=true obligatoire en config.
 Deno.serve(async (req) => {
   if (req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
-  if (!isServiceCall(req)) {
+  if (!isServiceRoleBearer(req, SERVICE_ROLE_KEY)) {
     return new Response("Forbidden", { status: 403 });
   }
   if (vapidError) {
@@ -81,6 +67,12 @@ Deno.serve(async (req) => {
   const { user_id, title, body, data } = payload;
   if (!user_id || !title) {
     return new Response("Missing user_id or title", { status: 400 });
+  }
+  if (typeof title === "string" && title.length > 120) {
+    return new Response("title too long", { status: 400 });
+  }
+  if (typeof body === "string" && body.length > 500) {
+    return new Response("body too long", { status: 400 });
   }
 
   const { data: subs, error } = await admin
