@@ -68,7 +68,11 @@ Deno.serve(async (req) => {
     req.headers.get("cf-connecting-ip") ??
     req.headers.get("x-real-ip") ??
     (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  if (clientIp) {
+  // Échec fermé : sans IP on ne peut pas appliquer la limite d'inscription.
+  if (!clientIp) {
+    return json({ error: "Inscription temporairement indisponible." }, 503);
+  }
+  {
     const { error: limitError } = await admin.rpc("check_signup_rate_limit", {
       p_ip: clientIp,
     });
@@ -77,7 +81,6 @@ Deno.serve(async (req) => {
       if (limitError.code === "PT429" || limitError.message?.startsWith("Trop d")) {
         return json({ error: limitError.message, code: "rate_limited" });
       }
-      // Échec fermé : toute autre panne de la RPC ne doit pas ouvrir l'inscription.
       return json({ error: "Inscription temporairement indisponible." }, 503);
     }
   }
