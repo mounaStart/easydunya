@@ -20,7 +20,14 @@ const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") ?? "mailto:contact@easydunya
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+// setVapidDetails lève si les clés manquent : au chargement du module,
+// cela provoquait un WORKER_ERROR sur chaque requête.
+let vapidError: string | null = null;
+try {
+  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+} catch (err) {
+  vapidError = err instanceof Error ? err.message : String(err);
+}
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
@@ -56,6 +63,12 @@ Deno.serve(async (req) => {
   }
   if (!isServiceCall(req)) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (vapidError) {
+    return new Response(
+      JSON.stringify({ error: "VAPID non configuré", detail: vapidError }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    );
   }
 
   let payload: PushPayload;
