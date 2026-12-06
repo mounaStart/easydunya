@@ -32,13 +32,12 @@ function writeStorage(key: string): void {
   localStorage.setItem(key, JSON.stringify(payload));
 }
 
-/** Compte connecté : CGU acceptées pour cette version ? */
+/** Compte connecté : CGU acceptées pour cette version ? (source de vérité = profil serveur) */
 export function profileHasAcceptedTerms(
   profile: Profile | null | undefined
 ): boolean {
   if (!profile) return false;
-  if (profile.terms_accepted_version === TERMS_VERSION) return true;
-  return readStorage(userStorageKey(profile.id)) !== null;
+  return profile.terms_accepted_version === TERMS_VERSION;
 }
 
 /**
@@ -59,11 +58,14 @@ export function resolveTermsAccepted(opts: {
 }
 
 export async function acceptTerms(userId: string): Promise<{ error?: string }> {
-  writeStorage(userStorageKey(userId));
-  // Horodatage et version côté serveur (RPC) — plus de PATCH client sur terms_*.
+  // Horodatage et version côté serveur uniquement — localStorage n'autorise pas le gate.
   const { error } = await supabase.rpc("accept_terms", {
     p_version: TERMS_VERSION,
   });
-  if (error) console.warn("terms acceptance db update failed:", error.message);
+  if (error) {
+    console.warn("terms acceptance db update failed:", error.message);
+    return { error: error.message };
+  }
+  writeStorage(userStorageKey(userId));
   return {};
 }

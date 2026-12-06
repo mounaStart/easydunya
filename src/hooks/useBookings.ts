@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { generateConfirmationCode } from "../lib/codes";
 import type { Booking } from "../lib/types";
 
 export interface CreateBookingArgs {
@@ -19,7 +18,7 @@ export async function createBooking(args: CreateBookingArgs): Promise<{
   booking?: Booking;
   error?: string;
 }> {
-  const code = generateConfirmationCode();
+  // confirmation_code généré côté serveur (trigger) — ne pas l'envoyer.
   const { data, error } = await supabase
     .from("bookings")
     .insert({
@@ -28,7 +27,6 @@ export async function createBooking(args: CreateBookingArgs): Promise<{
       passenger_id: args.passengerId ?? null,
       guest_name: args.guestName ?? null,
       guest_phone: args.guestPhone ?? null,
-      confirmation_code: code,
       status: "pending",
       pickup_lat: args.pickupLat ?? null,
       pickup_lng: args.pickupLng ?? null,

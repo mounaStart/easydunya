@@ -1,5 +1,6 @@
 // Déployer : supabase functions deploy admin-book-passenger --project-ref prfmqfnaqtmyfyxqjeli
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, corsPreflight } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -9,11 +10,6 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -45,10 +41,10 @@ function generateConfirmationCode(length = 6): string {
   return randomString(CODE_ALPHABET, length);
 }
 
-function json(body: Record<string, unknown>, status = 200) {
+function json(req: Request, body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -76,15 +72,15 @@ async function findProfileByPhone(phone: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight(req);
   }
   if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders });
+    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders(req) });
   }
 
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) {
-    return json({ error: "Connexion admin requise." }, 401);
+    return json(req, { error: "Connexion admin requise." }, 401);
   }
 
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
@@ -93,7 +89,7 @@ Deno.serve(async (req) => {
   });
   const { data: userData, error: userError } = await userClient.auth.getUser();
   if (userError || !userData.user) {
-    return json({ error: "Session invalide." }, 401);
+    return json(req, { error: "Session invalide." }, 401);
   }
 
   const { data: adminProfile } = await admin
@@ -102,7 +98,7 @@ Deno.serve(async (req) => {
     .eq("id", userData.user.id)
     .maybeSingle();
   if (adminProfile?.role !== "admin") {
-    return json({ error: "Accès réservé à l'administrateur." }, 403);
+    return json(req, { error: "Accès réservé à l'administrateur." }, 403);
   }
 
   let body: {
@@ -115,7 +111,7 @@ Deno.serve(async (req) => {
   try {
     body = await req.json();
   } catch {
-    return json({ error: "Corps JSON invalide." }, 400);
+    return json(req, { error: "Corps JSON invalide." }, 400);
   }
 
   const tripId = (body.tripId ?? "").trim();
@@ -125,13 +121,13 @@ Deno.serve(async (req) => {
   const pickupQuartier = (body.pickupQuartier ?? "").trim() || null;
   const password = randomString(PASSWORD_ALPHABET, 10);
 
-  if (!tripId) return json({ error: "Voyage requis." }, 400);
-  if (!fullName) return json({ error: "Nom du passager requis." }, 400);
+  if (!tripId) return json(req, { error: "Voyage requis." }, 400);
+  if (!fullName) return json(req, { error: "Nom du passager requis." }, 400);
   if (phone.length < 8 || phone.length > 15) {
-    return json({ error: "Numéro de téléphone invalide." }, 400);
+    return json(req, { error: "Numéro de téléphone invalide." }, 400);
   }
   if (!Number.isFinite(seats) || seats < 1 || seats > 60) {
-    return json({ error: "Nombre de places invalide." }, 400);
+    return json(req, { error: "Nombre de places invalide." }, 400);
   }
 
   const { data: trip, error: tripError } = await admin
@@ -140,14 +136,13 @@ Deno.serve(async (req) => {
     .eq("id", tripId)
     .maybeSingle();
   if (tripError || !trip) {
-    return json({ error: "Voyage introuvable." }, 404);
+    return json(req, { error: "Voyage introuvable." }, 404);
   }
   if (trip.status !== "scheduled") {
-    return json({ error: "Ce voyage n'est plus disponible à la réservation." }, 409);
+    return json(req, { error: "Ce voyage n'est plus disponible à la réservation." }, 409);
   }
   if ((trip.seats_available ?? 0) < seats) {
-    return json(
-      { error: `Plus assez de places (${trip.seats_available ?? 0} dispo).` },
+    return json(req, { error: `Plus assez de places (${trip.seats_available ?? 0} dispo).` },
       409
     );
   }
@@ -158,8 +153,7 @@ Deno.serve(async (req) => {
 
   if (existing) {
     if (existing.role !== "passenger") {
-      return json(
-        { error: "Ce numéro appartient déjà à un chauffeur ou un administrateur." },
+      return json(req, { error: "Ce numéro appartient déjà à un chauffeur ou un administrateur." },
         409
       );
     }
@@ -178,13 +172,13 @@ Deno.serve(async (req) => {
     if (createError) {
       const msg = createError.message.toLowerCase();
       if (msg.includes("already") || msg.includes("exists")) {
-        return json({ error: "Ce numéro de téléphone est déjà utilisé." }, 409);
+        return json(req, { error: "Ce numéro de téléphone est déjà utilisé." }, 409);
       }
-      return json({ error: "Impossible de créer le compte passager." }, 400);
+      return json(req, { error: "Impossible de créer le compte passager." }, 400);
     }
     passengerId = created.user?.id ?? null;
     if (!passengerId) {
-      return json({ error: "Création du compte échouée." }, 500);
+      return json(req, { error: "Création du compte échouée." }, 500);
     }
     accountCreated = true;
     await admin.from("profiles").upsert(
@@ -208,8 +202,7 @@ Deno.serve(async (req) => {
     .limit(1);
   const already = alreadyRows?.[0];
   if (already) {
-    return json(
-      {
+    return json(req, {
         error: "Ce passager a déjà une réservation sur ce voyage.",
         confirmationCode: already.confirmation_code,
       },
@@ -240,12 +233,12 @@ Deno.serve(async (req) => {
     }
     const msg = bookingError?.message ?? "";
     if (/row-level security/i.test(msg)) {
-      return json({ error: "Réservation refusée (droits admin)." }, 403);
+      return json(req, { error: "Réservation refusée (droits admin)." }, 403);
     }
-    return json({ error: msg || "Impossible de créer la réservation." }, 400);
+    return json(req, { error: msg || "Impossible de créer la réservation." }, 400);
   }
 
-  return json({
+  return json(req, {
     ok: true,
     accountCreated,
     password: accountCreated ? password : null,

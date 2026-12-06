@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import AgencyPermRoute from "./components/AgencyPermRoute";
 import Spinner from "./components/Spinner";
 import { useAuth } from "./hooks/useAuth";
 import { postAgencyLoginPath } from "./lib/agency/store";
@@ -84,18 +85,102 @@ export default function App() {
         <Route path="agence/voyage/:tripId" element={<AgencyVoyagePublic />} />
 
         <Route path="agence" element={<AgencyLayout />}>
-          <Route index element={<AgencyDashboard />} />
-          <Route path="departs" element={<AgencyDeparts />} />
-          <Route path="places" element={<AgencyPlaces />} />
-          <Route path="reservations" element={<AgencyReservations />} />
-          <Route path="guichet" element={<AgencyGuichet />} />
-          <Route path="embarquement" element={<AgencyEmbarquement />} />
-          <Route path="rapports" element={<AgencyRapports />} />
-          <Route path="vehicules" element={<AgencyVehicules />} />
-          <Route path="chauffeurs" element={<AgencyChauffeurs />} />
-          <Route path="equipe" element={<AgencyEquipe />} />
-          <Route path="reseau" element={<AgencyEquipe />} />
-          <Route path="parametres" element={<AgencyParametres />} />
+          <Route
+            index
+            element={
+              <AgencyPermRoute>
+                <AgencyDashboard />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="departs"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyDeparts />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="places"
+            element={
+              <AgencyPermRoute perm="reservations">
+                <AgencyPlaces />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="reservations"
+            element={
+              <AgencyPermRoute perm="reservations">
+                <AgencyReservations />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="guichet"
+            element={
+              <AgencyPermRoute perm="vendre">
+                <AgencyGuichet />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="embarquement"
+            element={
+              <AgencyPermRoute perm="embarquement">
+                <AgencyEmbarquement />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="rapports"
+            element={
+              <AgencyPermRoute perm="rapports">
+                <AgencyRapports />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="vehicules"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyVehicules />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="chauffeurs"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyChauffeurs />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="equipe"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyEquipe />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="reseau"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyEquipe />
+              </AgencyPermRoute>
+            }
+          />
+          <Route
+            path="parametres"
+            element={
+              <AgencyPermRoute adminOnly>
+                <AgencyParametres />
+              </AgencyPermRoute>
+            }
+          />
         </Route>
 
         {/* Passenger */}

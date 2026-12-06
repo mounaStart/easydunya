@@ -1,6 +1,7 @@
 // Déployer : supabase functions deploy admin-create-agency --project-ref prfmqfnaqtmyfyxqjeli
 // Crée une agence et le compte de son responsable. Réservé à l'admin Easy Dunya.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, corsPreflight } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -10,11 +11,6 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
 
 const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{1,39}$/;
 const ALL_PERMS = ["vendre", "reservations", "annuler", "embarquement", "rapports"];
@@ -35,30 +31,30 @@ function loginToEmail(login: string): string {
   return `${login}@agence.easydunya.app`;
 }
 
-function json(body: Record<string, unknown>, status = 200) {
+function json(req: Request, body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight(req);
   }
   if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders });
+    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders(req) });
   }
 
   const authHeader = req.headers.get("Authorization");
-  if (!authHeader) return json({ error: "Connexion admin requise." }, 401);
+  if (!authHeader) return json(req, { error: "Connexion admin requise." }, 401);
 
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false },
   });
   const { data: userData, error: userError } = await userClient.auth.getUser();
-  if (userError || !userData.user) return json({ error: "Session invalide." }, 401);
+  if (userError || !userData.user) return json(req, { error: "Session invalide." }, 401);
 
   const { data: adminProfile } = await admin
     .from("profiles")
@@ -66,7 +62,7 @@ Deno.serve(async (req) => {
     .eq("id", userData.user.id)
     .maybeSingle();
   if (adminProfile?.role !== "admin") {
-    return json({ error: "Accès réservé à l'administrateur." }, 403);
+    return json(req, { error: "Accès réservé à l'administrateur." }, 403);
   }
 
   let body: {
@@ -81,7 +77,7 @@ Deno.serve(async (req) => {
   try {
     body = await req.json();
   } catch {
-    return json({ error: "Corps JSON invalide." }, 400);
+    return json(req, { error: "Corps JSON invalide." }, 400);
   }
 
   const name = (body.name ?? "").trim();
@@ -90,10 +86,10 @@ Deno.serve(async (req) => {
   const email = (body.email ?? "").trim().toLowerCase() || null;
   const phone = (body.phone ?? "").replace(/\D/g, "").slice(-8) || null;
 
-  if (!name) return json({ error: "Nom de l'agence requis." }, 400);
-  if (!adminName) return json({ error: "Nom du responsable requis." }, 400);
+  if (!name) return json(req, { error: "Nom de l'agence requis." }, 400);
+  if (!adminName) return json(req, { error: "Nom du responsable requis." }, 400);
   if (!LOGIN_RE.test(login)) {
-    return json({
+    return json(req, {
       error: "Identifiant invalide : 2 à 40 caractères, lettres minuscules, chiffres, point, tiret.",
     }, 400);
   }
@@ -108,7 +104,7 @@ Deno.serve(async (req) => {
     .select("id")
     .eq("login", login)
     .maybeSingle();
-  if (takenSlug || takenLogin) return json({ error: "Identifiant déjà utilisé." }, 409);
+  if (takenSlug || takenLogin) return json(req, { error: "Identifiant déjà utilisé." }, 409);
 
   const password = generateTempPassword();
   const { data: created, error: createError } = await admin.auth.admin.createUser({
@@ -121,9 +117,9 @@ Deno.serve(async (req) => {
   if (createError || !created.user) {
     const msg = (createError?.message ?? "").toLowerCase();
     if (msg.includes("already") || msg.includes("exists")) {
-      return json({ error: "Identifiant déjà utilisé." }, 409);
+      return json(req, { error: "Identifiant déjà utilisé." }, 409);
     }
-    return json({ error: "Impossible de créer le compte du responsable." }, 400);
+    return json(req, { error: "Impossible de créer le compte du responsable." }, 400);
   }
   const userId = created.user.id;
 
@@ -147,7 +143,7 @@ Deno.serve(async (req) => {
     .single();
   if (agencyError || !agency) {
     await admin.auth.admin.deleteUser(userId);
-    return json({ error: "Impossible de créer l'agence." }, 400);
+    return json(req, { error: "Impossible de créer l'agence." }, 400);
   }
 
   const { error: staffError } = await admin.from("agency_staff").insert({
@@ -164,8 +160,8 @@ Deno.serve(async (req) => {
   if (staffError) {
     await admin.from("agencies").delete().eq("id", agency.id);
     await admin.auth.admin.deleteUser(userId);
-    return json({ error: "Impossible de créer le responsable." }, 400);
+    return json(req, { error: "Impossible de créer le responsable." }, 400);
   }
 
-  return json({ ok: true, agencyId: agency.id, login, password });
+  return json(req, { ok: true, agencyId: agency.id, login, password });
 });

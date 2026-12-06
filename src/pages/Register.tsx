@@ -28,8 +28,8 @@ export default function Register() {
       setError("Numéro de téléphone invalide (8 à 15 chiffres).");
       return;
     }
-    if (password.length < 6) {
-      setError("Le mot de passe doit contenir au moins 6 caractères.");
+    if (password.length < 8) {
+      setError("Le mot de passe doit contenir au moins 8 caractères.");
       return;
     }
 

@@ -1,5 +1,6 @@
 // Déployer : npx supabase functions deploy delete-own-account --project-ref prfmqfnaqtmyfyxqjeli
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, corsPreflight } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -9,30 +10,25 @@ const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
 
-function json(body: Record<string, unknown>, status = 200) {
+function json(req: Request, body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return corsPreflight(req);
   }
   if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders });
+    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders(req) });
   }
 
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) {
-    return json({ error: "Session invalide." }, 401);
+    return json(req, { error: "Session invalide." }, 401);
   }
 
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
@@ -44,7 +40,7 @@ Deno.serve(async (req) => {
     error: userError,
   } = await userClient.auth.getUser();
   if (userError || !user) {
-    return json({ error: "Session invalide." }, 401);
+    return json(req, { error: "Session invalide." }, 401);
   }
 
   const { data: profile } = await admin
@@ -59,8 +55,7 @@ Deno.serve(async (req) => {
       .select("id", { count: "exact", head: true })
       .eq("role", "admin");
     if ((count ?? 0) <= 1) {
-      return json(
-        {
+      return json(req, {
           error:
             "Impossible de supprimer le dernier compte administrateur. Contactez le support.",
         },
@@ -76,8 +71,7 @@ Deno.serve(async (req) => {
       .eq("id", profile.current_trip_id)
       .maybeSingle();
     if (locked?.status === "in_progress") {
-      return json(
-        { error: "Terminez le voyage en cours avant de supprimer le compte." },
+      return json(req, { error: "Terminez le voyage en cours avant de supprimer le compte." },
         400
       );
     }
@@ -89,8 +83,7 @@ Deno.serve(async (req) => {
     .eq("driver_id", user.id)
     .eq("status", "in_progress");
   if (liveTrips && liveTrips.length > 0) {
-    return json(
-      { error: "Terminez le voyage en cours avant de supprimer le compte." },
+    return json(req, { error: "Terminez le voyage en cours avant de supprimer le compte." },
       400
     );
   }
@@ -118,8 +111,8 @@ Deno.serve(async (req) => {
 
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
   if (deleteError) {
-    return json({ error: deleteError.message }, 400);
+    return json(req, { error: deleteError.message }, 400);
   }
 
-  return json({ ok: true });
+  return json(req, { ok: true });
 });

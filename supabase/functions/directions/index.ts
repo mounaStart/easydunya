@@ -5,19 +5,21 @@
 // Secret requis : GOOGLE_MAPS_API_KEY
 // Déployer : supabase functions deploy directions --project-ref prfmqfnaqtmyfyxqjeli
 // =====================================================================
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders, corsPreflight } from "../_shared/cors.ts";
 
 const GOOGLE_MAPS_API_KEY = Deno.env.get("GOOGLE_MAPS_API_KEY") ?? "";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
+const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  auth: { persistSession: false },
+});
 
-function json(body: Record<string, unknown>, status = 200) {
+function json(req: Request, body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -31,47 +33,66 @@ function isValidPoint(p: unknown): p is { lat: number; lng: number } {
   return isValidCoord(pt.lat) && isValidCoord(pt.lng);
 }
 
-/** Refuse la clé anon publique (verify_jwt l'accepte sinon → coût Google). */
-function isAuthenticatedUser(req: Request): boolean {
+/** Mauritanie + marge frontalière (anti-abuse quota Google). */
+function inServiceArea(lat: number, lng: number): boolean {
+  return lat >= 14.5 && lat <= 28.0 && lng >= -18.0 && lng <= -4.0;
+}
+
+function authenticatedSub(req: Request): string | null {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) return false;
+  if (!token) return null;
   try {
     const part = token.split(".")[1] ?? "";
     const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
-    return payload?.role === "authenticated" && typeof payload?.sub === "string" && payload.sub.length > 0;
+    if (payload?.role === "authenticated" && typeof payload?.sub === "string" && payload.sub.length > 0) {
+      return payload.sub as string;
+    }
   } catch {
-    return false;
+    /* ignore */
   }
+  return null;
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
+  if (req.method === "OPTIONS") return corsPreflight(req);
   if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders });
+    return new Response("Method Not Allowed", { status: 405, headers: corsHeaders(req) });
   }
 
-  if (!isAuthenticatedUser(req)) {
-    return json({ error: "Connexion requise." }, 401);
+  const uid = authenticatedSub(req);
+  if (!uid) {
+    return json(req, { error: "Connexion requise." }, 401);
   }
 
   if (!GOOGLE_MAPS_API_KEY) {
-    return json({ error: "GOOGLE_MAPS_API_KEY non configurée sur Supabase." }, 503);
+    return json(req, { error: "GOOGLE_MAPS_API_KEY non configurée sur Supabase." }, 503);
+  }
+
+  const { error: limitError } = await admin.rpc("check_directions_rate_limit", {
+    p_uid: uid,
+  });
+  if (limitError) {
+    if (limitError.code === "PT429" || limitError.message?.startsWith("Trop d")) {
+      return json(req, { error: limitError.message, code: "rate_limited" }, 429);
+    }
+    return json(req, { error: "Service itinéraires temporairement indisponible." }, 503);
   }
 
   let body: { from?: unknown; to?: unknown };
   try {
     body = await req.json();
   } catch {
-    return json({ error: "Corps JSON invalide." }, 400);
+    return json(req, { error: "Corps JSON invalide." }, 400);
   }
 
   if (!isValidPoint(body.from) || !isValidPoint(body.to)) {
-    return json({ error: "Coordonnées from/to invalides." }, 400);
+    return json(req, { error: "Coordonnées from/to invalides." }, 400);
   }
 
   const { from, to } = body;
+  if (!inServiceArea(from.lat, from.lng) || !inServiceArea(to.lat, to.lng)) {
+    return json(req, { error: "Itinéraire hors zone de service." }, 400);
+  }
 
   const url = new URL("https://maps.googleapis.com/maps/api/directions/json");
   url.searchParams.set("origin", `${from.lat},${from.lng}`);
@@ -98,11 +119,12 @@ Deno.serve(async (req) => {
     googleData = await res.json();
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erreur réseau";
-    return json({ error: msg }, 502);
+    return json(req, { error: msg }, 502);
   }
 
   if (googleData.status !== "OK" || !googleData.routes?.[0]) {
     return json(
+      req,
       {
         error: googleData.error_message ?? googleData.status ?? "Directions indisponibles",
         status: googleData.status ?? "UNKNOWN",
@@ -118,10 +140,10 @@ Deno.serve(async (req) => {
   const durationS = leg?.duration?.value;
 
   if (!isValidCoord(distanceM) || !polyline) {
-    return json({ error: "Réponse Google Directions incomplète." }, 502);
+    return json(req, { error: "Réponse Google Directions incomplète." }, 502);
   }
 
-  return json({
+  return json(req, {
     distanceM,
     durationS: isValidCoord(durationS) ? durationS : 0,
     polyline,

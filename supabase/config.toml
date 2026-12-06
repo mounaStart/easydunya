@@ -30,3 +30,5 @@ verify_jwt = true
 
 [functions.agency-staff]
 verify_jwt = true
+
+# SECURITY: never set verify_jwt=false for send-push / send-fcm / admin-*

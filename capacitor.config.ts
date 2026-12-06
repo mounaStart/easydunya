@@ -1,16 +1,23 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-/** Site prod Netlify — l'APK charge cette URL (clés VITE_* = variables Netlify, pas GitHub). */
+/** Site prod Netlify — uniquement si CAPACITOR_SERVER_URL=https://… explicite. */
 const NETLIFY_URL = "https://easydunya.netlify.app";
 
 /**
  * CAPACITOR_SERVER_URL :
- * - non défini ou URL → charge le site distant (défaut Netlify, comme avant)
- * - "embedded" → dist/ embarqué dans l'APK (secrets GitHub VITE_* requis au build)
+ * - non défini / "embedded" / "local" → dist/ embarqué (recommandé store : pas de remote load)
+ * - URL https://… → charge le site distant (dev / hotfix)
+ * - "remote" → Netlify prod
  */
 const raw = process.env.CAPACITOR_SERVER_URL?.trim() ?? "";
-const useEmbedded = raw === "embedded" || raw === "local";
-const remoteUrl = useEmbedded ? "" : (raw.replace(/\/$/, "") || NETLIFY_URL);
+const useRemote =
+  raw === "remote" || /^https?:\/\//i.test(raw);
+const useEmbedded = !useRemote;
+const remoteUrl = useRemote
+  ? raw === "remote"
+    ? NETLIFY_URL
+    : raw.replace(/\/$/, "")
+  : "";
 
 const config: CapacitorConfig = {
   appId: "app.easydunya",
@@ -27,6 +34,7 @@ const config: CapacitorConfig = {
           url: remoteUrl,
           cleartext: false,
           errorPath: "/offline.html",
+          allowNavigation: ["easydunya.netlify.app"],
         },
       }),
   plugins: {
