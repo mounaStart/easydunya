@@ -234,13 +234,12 @@ export default function TripBookings() {
     const maxCap = trip.vehicle_seats && trip.vehicle_seats > 0 ? trip.vehicle_seats : 60;
     const nextTotal = trip.seats_total + delta;
     if (nextTotal < 1 || nextTotal < occupied || nextTotal > maxCap) return;
-    const nextAvailable = nextTotal - occupied;
     setBusy(true);
     setLockMsg(null);
-    const { error } = await supabase
-      .from("trips")
-      .update({ seats_total: nextTotal, seats_available: nextAvailable })
-      .eq("id", tripId);
+    const { error } = await supabase.rpc("driver_adjust_trip_seats", {
+      p_trip_id: tripId,
+      p_delta: delta,
+    });
     setBusy(false);
     if (error) {
       setLockMsg(error.message);
