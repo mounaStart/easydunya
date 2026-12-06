@@ -60,13 +60,10 @@ export function resolveTermsAccepted(opts: {
 
 export async function acceptTerms(userId: string): Promise<{ error?: string }> {
   writeStorage(userStorageKey(userId));
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      terms_accepted_version: TERMS_VERSION,
-      terms_accepted_at: new Date().toISOString(),
-    })
-    .eq("id", userId);
+  // Horodatage et version côté serveur (RPC) — plus de PATCH client sur terms_*.
+  const { error } = await supabase.rpc("accept_terms", {
+    p_version: TERMS_VERSION,
+  });
   if (error) console.warn("terms acceptance db update failed:", error.message);
   return {};
 }
