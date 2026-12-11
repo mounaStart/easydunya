@@ -28,7 +28,7 @@ Contrôle local : `npm run android:store-check`
 | FileProvider `external-path="."` (tout le stockage) | Restreint au cache / files de l’app |
 | Package TWA PWABuilder dans `assetlinks.json` | Remplacé par `app.easydunya` |
 | APK de test au lieu d’un **AAB** | Workflow GitHub produit **EasyDunya-aab** |
-| Version | **1.1.0** (`versionCode` **9**) |
+| Version | **1.1.1** (`versionCode` **10**) |
 
 À faire **hors code** (sinon rejet Console, pas du binaire) :
 
