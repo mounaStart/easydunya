@@ -407,9 +407,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const changeOwnPassword = useCallback(
     async (newPassword: string) => {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) return { error: error.message };
+      if (error) return { error: mapAuthError(error.message, error.code) };
       if (session?.user) {
-        await supabase.rpc("clear_must_change_password");
+        const { error: clearError } = await supabase.rpc("clear_must_change_password");
+        if (clearError) {
+          console.error("[auth] clear_must_change_password:", clearError.message);
+          return {
+            error:
+              "Votre nouveau mot de passe est enregistré, mais le compte n'a pas pu être débloqué. Contactez Easy Dunya.",
+          };
+        }
         await loadProfile(session.user);
         await supabase.rpc("notify_me", {
           p_title: "Mot de passe réinitialisé ✓",

@@ -11,6 +11,9 @@ export function mapAuthError(msg: string, code?: string): string {
   ) {
     return "Identifiants incorrects. Vérifiez votre numéro (ou email admin) et mot de passe.";
   }
+  if (code === "same_password" || lower.includes("different from the old password")) {
+    return "Choisissez un mot de passe différent de votre mot de passe actuel.";
+  }
   if (lower.includes("failed to fetch") || lower.includes("network")) {
     return "Impossible de joindre le serveur. Vérifiez votre connexion Internet.";
   }
